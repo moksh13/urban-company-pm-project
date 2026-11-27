@@ -1,0 +1,26 @@
+# Environment variables and secrets
+.env
+.streamlit/secrets.toml
+
+# Python virtual environment
+.venv/
+env/
+venv/
+ENV/
+
+# Python cache files
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+
+# Local ChromaDB persistent files
+01_discovery_engine/data/chroma_db/
+chroma_db/
+
+# Internal pipeline checkpoints
+*checkpoint.csv
+
+# OS specific files
+.DS_Store
+Thumbs.db

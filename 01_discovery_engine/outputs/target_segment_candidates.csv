@@ -1,0 +1,13 @@
+candidate_rank,service_category,customer_cohort,home_service_mindset,evidence_count,nothing_went_wrong_pct,solvable_customer_side_pct,dominant_household_type,dominant_off_app_alt,sample_quote,interview_priority_score
+1,Deep Cleaning & Pest Control,Single_Category_Repeater,Planned,16,12.5,31.2,Unknown,None_Mentioned,I feel very happy,9.75
+2,"Electrician, Plumber & Carpenter",Off_App_Switcher,Reactive,12,83.3,25.0,Unknown,Society_WhatsApp_MyGate,"For small 10-minute fixes, UC feels like overkill because the visiting fee alone is high",9.25
+3,Multi-Service / General Platform,Single_Category_Repeater,Planned,13,23.1,7.7,Unknown,None_Mentioned,It has genuinely made things much easier!,7.5
+4,Deep Cleaning & Pest Control,Off_App_Switcher,Planned,7,57.1,57.1,Unknown,None_Mentioned,But for regular upkeep I don't book them again because it's too expensive to repeat every 2 months,5.5
+5,Salon & Spa at Home,Single_Category_Repeater,Planned,10,0.0,10.0,Unknown,None_Mentioned,The biggest relief is zero judgement,5.25
+6,Deep Cleaning & Pest Control,Satisfied_One_Timer_Inertia,Planned,7,42.9,42.9,Unknown,None_Mentioned,"Although slightly expensive, we got our money's worth completely",5.0
+7,AC Service & Repair,Single_Category_Repeater,Planned,6,16.7,33.3,Unknown,None_Mentioned,Service par excellence,3.75
+8,Salon & Spa at Home,Off_App_Switcher,Planned,4,100.0,25.0,Unknown,Local_Known_Vendor,"Next time call me directly on WhatsApp, I will charge you ₹400 less and UC takes 30% commission from me anyway",3.25
+9,Appliance Repair,Bad_Experience_Churner,Reactive,6,0.0,0.0,Unknown,None_Mentioned,"He looted 4500 for gas refill, remove crucial parts in the name of repair and finally because he couldn't fix, we are forced to replace with a new refrigerator",3.0
+10,Deep Cleaning & Pest Control,Non_User_Category_Chatter,Planned,5,0.0,40.0,Family_Kids_Elders,None_Mentioned,"The technician came for a ₹599 foam jet and immediately claimed there was a gas leak and demanded ₹3,500",3.0
+11,AC Service & Repair,Satisfied_One_Timer_Inertia,Planned,3,66.7,100.0,Unknown,None_Mentioned,Their behavior was good—they did the work exactly as I asked,2.75
+12,AC Service & Repair,Non_User_Category_Chatter,Planned,4,0.0,75.0,Unknown,None_Mentioned,Summer is starting and our master bedroom AC hasn't been cleaned in 10 months,2.75

@@ -1,0 +1,9 @@
+Rank,Opportunity_Theme,Evidence_Count,Cross_Source_Spread,Top_Affected_Categories,Nothing_Went_Wrong_Pct,Solvable_Customer_Side_Pct,Top_Off_App_Alternative,Constraint_Status,Bias_Adjusted_Score_100
+1,Post-Service Dormancy & Forgotten Maintenance Cadence (Day 30-90),15,4/4 sources,"Deep Cleaning & Pest Control, Salon & Spa at Home",46.7,53.3,Competitor_App,Actionable,100.0
+2,Cross-Category Unawareness After Core Anchor Booking,14,3/4 sources,"AC Service & Repair, Multi-Service / General Platform",35.7,64.3,DIY,Actionable,85.5
+3,Platform Fee & Recurring Price Escalation Friction,15,4/4 sources,"Multi-Service / General Platform, AC Service & Repair",46.7,20.0,Competitor_App,Quarantined_Constraint_Risk,85.2
+4,Single-Category Silo & Package Rigidity (Salon / Cleaning),13,3/4 sources,"Deep Cleaning & Pest Control, Salon & Spa at Home",30.8,61.5,Local_Known_Vendor,Actionable,76.3
+5,Price Anchoring vs. Informal Domestic Help / Watchman Rates,14,2/4 sources,"AC Service & Repair, Electrician, Plumber & Carpenter",57.1,0.0,Local_Known_Vendor,Quarantined_Constraint_Risk,64.5
+6,Unexplained Diagnosis & High-Ticket Upsell Anxiety (AC / Appliance),16,3/4 sources,"Appliance Repair, Deep Cleaning & Pest Control",6.2,6.2,Competitor_App,Quarantined_Constraint_Risk,57.1
+7,Hyperlocal Society/Watchman & Known-Vendor Fallback,9,3/4 sources,"Electrician, Plumber & Carpenter, AC Service & Repair",55.6,33.3,Local_Known_Vendor,Quarantined_Constraint_Risk,53.0
+8,Direct Technician Disintermediation (Saving Pro Personal Number),4,2/4 sources,"Salon & Spa at Home, AC Service & Repair",50.0,0.0,Direct_UC_Pro_Bypass,Quarantined_Constraint_Risk,17.6

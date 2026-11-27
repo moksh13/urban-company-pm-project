@@ -1,0 +1,29 @@
+dimension,segment_value,segment_count,nothing_went_wrong_pct,solvable_customer_side_pct,top_churn_mechanism,top_off_app_alternative,share_pct
+service_category,Deep Cleaning & Pest Control,46,21.7,41.3,Positive_Repeat_Habit,None_Mentioned,28.0
+service_category,AC Service & Repair,32,21.9,37.5,Positive_Repeat_Habit,None_Mentioned,19.5
+service_category,Multi-Service / General Platform,29,24.1,17.2,Positive_Repeat_Habit,None_Mentioned,17.7
+service_category,Salon & Spa at Home,24,25.0,16.7,Positive_Repeat_Habit,None_Mentioned,14.6
+service_category,"Electrician, Plumber & Carpenter",17,58.8,29.4,Disintermediation,Local_Known_Vendor,10.4
+service_category,Appliance Repair,15,20.0,20.0,Upsell_Trust_Erosion,None_Mentioned,9.1
+service_category,"Plumber, Plumber & Carpenter",1,0.0,0.0,Price_Mental_Anchor,Local_Known_Vendor,0.6
+city,Tier-2 / National,107,30.8,28.0,Positive_Repeat_Habit,None_Mentioned,65.2
+city,Bangalore,14,28.6,28.6,Price_Mental_Anchor,None_Mentioned,8.5
+city,Delhi NCR,13,7.7,23.1,Positive_Repeat_Habit,None_Mentioned,7.9
+city,Mumbai,9,22.2,44.4,Positive_Repeat_Habit,None_Mentioned,5.5
+city,Pune,6,33.3,66.7,Category_Blindness,None_Mentioned,3.7
+city,Chennai,6,0.0,16.7,Positive_Repeat_Habit,None_Mentioned,3.7
+city,Hyderabad,5,0.0,40.0,Positive_Repeat_Habit,None_Mentioned,3.0
+city,Kolkata,4,25.0,0.0,Positive_Repeat_Habit,None_Mentioned,2.4
+household_type,Unknown,148,28.4,27.7,Positive_Repeat_Habit,None_Mentioned,90.2
+household_type,Family_Kids_Elders,11,9.1,63.6,Positive_Repeat_Habit,None_Mentioned,6.7
+household_type,Tenant_Moving,2,0.0,0.0,Positive_Repeat_Habit,Competitor_App,1.2
+household_type,Bachelor_Shared,1,0.0,0.0,Positive_Repeat_Habit,None_Mentioned,0.6
+household_type,Homeowner,1,0.0,0.0,Price_Mental_Anchor,Competitor_App,0.6
+household_type,Young_Couple,1,0.0,0.0,Price_Mental_Anchor,Society_WhatsApp_MyGate,0.6
+first_discovery_channel,Unknown,151,27.2,28.5,Positive_Repeat_Habit,None_Mentioned,92.1
+first_discovery_channel,Word_Of_Mouth,12,8.3,41.7,Positive_Repeat_Habit,None_Mentioned,7.3
+first_discovery_channel,Society_Referral,1,100.0,0.0,Price_Mental_Anchor,Society_WhatsApp_MyGate,0.6
+home_service_mindset,Planned,98,24.5,29.6,Positive_Repeat_Habit,None_Mentioned,59.8
+home_service_mindset,Reactive,57,31.6,29.8,Category_Blindness,None_Mentioned,34.8
+home_service_mindset,Unknown,7,14.3,14.3,Price_Mental_Anchor,None_Mentioned,4.3
+home_service_mindset,Avoided,2,0.0,50.0,Category_Blindness,DIY,1.2

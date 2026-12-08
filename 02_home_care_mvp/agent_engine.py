@@ -11,6 +11,7 @@ import os
 import re
 import json
 import time
+from datetime import datetime, timedelta
 import httpx
 from dotenv import load_dotenv
 from groq import Groq
@@ -295,39 +296,111 @@ def _exec_build_90day_plan(args):
     notes = args.get("pro_or_job_notes", "Completed smoothly with zero defects.")
 
     kb = CATEGORIES.get(cat, CATEGORIES["AC Service & Repair"])
+    window = kb.get("durability_window")
+    is_reactive = kb.get("is_reactive", False)
 
-    # Build Day 30 / 60 / 90 timeline anchored from today
+    # 1. Deterministic Verdict & Status from days_elapsed and durability_window
+    if is_reactive or not window:
+        durability_label = "Reactive / As-Needed (No fixed cycle)"
+        verdict = "MAID_OR_DIY_SUFFICIENT" if days_elapsed < 60 else "WAIT_NOT_DUE_YET"
+        renewal_status_note = (
+            f"REACTIVE TRADE (Day {days_elapsed} post-service) — No scheduled repeat booking needed unless a new fault appears."
+        )
+        due_now_summary = ""
+    else:
+        min_d, max_d = window
+        durability_label = f"{min_d}-{max_d} days"
+        if days_elapsed < min_d:
+            verdict = "WAIT_NOT_DUE_YET"
+            days_until_window = min_d - days_elapsed
+            renewal_status_note = (
+                f"NOT DUE YET (Day {days_elapsed} of {min_d}-{max_d} day cycle; ~{days_until_window} days until renewal window opens)"
+            )
+            due_now_summary = ""
+        elif min_d <= days_elapsed <= max_d:
+            verdict = "UPKEEP_DUE_SOON"
+            renewal_status_note = (
+                f"UPKEEP WINDOW OPEN (Day {days_elapsed} falls inside the {min_d}-{max_d} day durability cycle)"
+            )
+            due_now_summary = (
+                f"Your {cat} service is now {days_elapsed} days old (inside the standard {min_d}-{max_d} day window). "
+                f"If signs of wear or regrowth are noticeable, this is the natural window to schedule upkeep."
+            )
+        else:
+            verdict = "SPECIALIST_RECOMMENDED"
+            overdue_by = days_elapsed - max_d
+            renewal_status_note = (
+                f"DUE / PAST CYCLE BY {overdue_by} DAYS (Day {days_elapsed} exceeds standard {min_d}-{max_d} day durability window)"
+            )
+            due_now_summary = (
+                f"Your {cat} service was {days_elapsed} days ago, which is {overdue_by} days past the typical "
+                f"{min_d}-{max_d} day cycle. Standard upkeep is due now."
+            )
+
+    # 2. Future-Only Milestones (strictly milestone_day > days_elapsed) with real dates
+    today_date = datetime.now().date()
+    raw_milestones = kb.get("structured_milestones", [])
     milestones = []
     ics_events = []
-    for idx, trig in enumerate(kb["adjacent_90day_triggers"]):
-        offset_days = max(7, (idx + 1) * 30 - min(days_elapsed, 25))
-        milestones.append({
-            "window": f"In ~{offset_days} Days",
-            "check_item": trig
-        })
-        ics_events.append({
-            "days_from_now": offset_days,
-            "title": f"HomeCare Check-In: {cat} & Adjacent Upkeep",
-            "description": f"{trig} | Household: {household} | Anchor service was {days_elapsed} days ago."
-        })
+
+    for m_day, m_text in raw_milestones:
+        if m_day > days_elapsed:
+            days_from_now = m_day - days_elapsed
+            target_date = today_date + timedelta(days=days_from_now)
+            date_str = target_date.strftime("%d %b %Y")
+            milestones.append({
+                "milestone_day": m_day,
+                "days_from_now": days_from_now,
+                "target_date": date_str,
+                "window": f"In {days_from_now} days ({date_str}) — Day {m_day} post-service",
+                "check_item": m_text
+            })
+            ics_events.append({
+                "days_from_now": days_from_now,
+                "title": f"HomeCare Check-In (Day {m_day}): {cat}",
+                "description": f"{m_text} | Household: {household} | Anchor service was {days_elapsed} days ago."
+            })
+
+    # Ensure there are always valid upcoming reminders if days_elapsed >= max milestone_day
+    if not milestones:
+        for offset in [30, 60]:
+            target_date = today_date + timedelta(days=offset)
+            date_str = target_date.strftime("%d %b %Y")
+            future_day = days_elapsed + offset
+            m_text = f"Next-cycle check-in for {cat} and adjacent wet/appliance upkeep."
+            milestones.append({
+                "milestone_day": future_day,
+                "days_from_now": offset,
+                "target_date": date_str,
+                "window": f"In {offset} days ({date_str}) — Day {future_day} post-service",
+                "check_item": m_text
+            })
+            ics_events.append({
+                "days_from_now": offset,
+                "title": f"HomeCare Next-Cycle Check-In: {cat}",
+                "description": f"{m_text} | Household: {household}"
+            })
 
     ics_content = build_ics_calendar(ics_events)
 
     passport = (
         f"=== SERVICE & PRO CONTINUITY PASSPORT (ZERO PII) ===\n"
         f"Anchor Service Completed : {cat} ({days_elapsed} days ago)\n"
+        f"Standard Cycle Window    : {durability_label}\n"
         f"Household Profile        : {household}\n"
         f"Recorded Specs / Notes   : {notes}\n"
-        f"Re-Service Status        : NOT DUE YET (Wait until natural durability cycle)\n"
-        f"Next 30-90 Day Watchlist :\n"
+        f"Current Status           : {renewal_status_note}\n"
+        f"Upcoming Watchlist       :\n"
         + "\n".join(f"  - {m['window']}: {m['check_item']}" for m in milestones)
     )
 
-    verdict = "WAIT_NOT_DUE_YET"
     card = {
         "card_type": "continuity_plan",
         "service_category": cat,
         "days_elapsed": days_elapsed,
+        "durability_window": durability_label,
+        "renewal_status_note": renewal_status_note,
+        "due_now_summary": due_now_summary,
         "verdict_badge": verdict,
         "durability_cycles": kb["durability_cycles"],
         "milestones": milestones,
@@ -411,9 +484,11 @@ def run_companion_turn(user_query):
         rationale = f"Routed to 90-day post-service upkeep & continuity planner ({structured_card['days_elapsed']} days post-service)."
 
     # Step 3: Synthesize concise, empathetic user-facing response grounded strictly in structured_card
+    prompt_card = {k: v for k, v in structured_card.items() if k != "ics_content"}
     synth_prompt = f"""You are UC HomeCare Companion. Write a clear, concise, practical response to the homeowner strictly grounded in the Tool Output below.
 
 RULES:
+- Match the EXACT computed Nudge Verdict (`{nudge_verdict}`) and ONLY cite exact dates/day offsets listed in `milestones`—never invent past days or contradict the schedule.
 - NEVER suggest booking if nudge_verdict is `MAID_OR_DIY_SUFFICIENT` or `WAIT_NOT_DUE_YET`! State clearly when they do NOT need to book.
 - NEVER mention discounts, coupons, promo codes, paid memberships, or fee/pricing tweaks.
 - NEVER claim to book services, message technicians, or view their UC account.
@@ -423,7 +498,7 @@ User Question: {user_query}
 Selected Tool: {selected_tool}
 Nudge Verdict: {nudge_verdict}
 Grounded Tool Output JSON:
-{json.dumps(structured_card, indent=2)}"""
+{json.dumps(prompt_card, indent=2)}"""
 
     synth_res, synth_model = _call_groq_with_fallback(
         client, [{"role": "user", "content": synth_prompt}], max_tokens=1200
@@ -453,10 +528,11 @@ def _exec_build_90day_upkeep_safe(args):
 def generate_continuity_plan_direct(last_category, days_elapsed, household_type, pro_notes, city_context):
     """Direct interactive entry point for Tab 2 Continuity Planner form."""
     t0 = time.time()
+    exact_days = int(days_elapsed)
     combined_notes = f"City/Water Context: {city_context} | Notes: {pro_notes or 'Standard completed visit'}"
     args = {
         "last_service_category": last_category,
-        "days_elapsed": int(days_elapsed),
+        "days_elapsed": exact_days,
         "household_type": household_type,
         "pro_or_job_notes": combined_notes,
     }
@@ -464,16 +540,26 @@ def generate_continuity_plan_direct(last_category, days_elapsed, household_type,
 
     client = get_groq_client()
     summary_md = (
-        f"Your **{last_category}** service was completed **{days_elapsed} days ago** — "
-        f"**no repeat booking is needed yet** (`{verdict}`). Follow the personalized 30–90 day household watchlist below "
-        f"and download the `.ics` reminders to keep small preventive checks effortless."
+        f"**Status for {last_category} ({exact_days} days elapsed):** {card['renewal_status_note']}. "
+        + (card["due_now_summary"] + " " if card.get("due_now_summary") else "")
+        + "Follow the exact upcoming watchlist dates below and download the `.ics` calendar reminders."
     )
     model_used = "knowledge_base_deterministic"
 
     if client:
-        prompt = f"""You are UC HomeCare Companion. Summarize this personalized 90-day home continuity plan in 4 crisp bullets for a {household_type} household in {city_context}.
-Do NOT push immediate bookings if the anchor service is fresh (<90 days), and NEVER mention discounts, coupons, or memberships.
-Data: {json.dumps(card, indent=2)}"""
+        # Strip bulky ics_content from prompt payload
+        prompt_card = {k: v for k, v in card.items() if k != "ics_content"}
+        prompt = f"""You are UC HomeCare Companion. Summarize this personalized home continuity plan in 4 crisp bullets for a {household_type} household in {city_context}.
+
+CRITICAL CONSISTENCY RULES:
+- Use the EXACT computed Verdict (`{verdict}`), `days_elapsed` ({exact_days}), `durability_window` ({card['durability_window']}), and `renewal_status_note` ({card['renewal_status_note']}).
+- If `verdict` is `SPECIALIST_RECOMMENDED` or `UPKEEP_DUE_SOON`, clearly state that the anchor service window has arrived / passed—do NOT say "not due yet".
+- If `verdict` is `WAIT_NOT_DUE_YET` or `MAID_OR_DIY_SUFFICIENT`, clearly state that the anchor service is NOT due yet.
+- Cite ONLY the exact future `window` dates listed in `milestones`—never invent past days or contradict the schedule.
+- NEVER mention discounts, coupons, or memberships.
+
+Computed Ground-Truth Plan:
+{json.dumps(prompt_card, indent=2)}"""
         try:
             res, model_used = _call_groq_with_fallback(client, [{"role": "user", "content": prompt}], max_tokens=900)
             summary_md = res.choices[0].message.content.strip()
@@ -486,7 +572,7 @@ Data: {json.dumps(card, indent=2)}"""
         "structured_card": card,
         "agent_trace": {
             "selected_tool": "build_90day_upkeep_and_continuity_plan",
-            "routing_rationale": f"Form submission for {last_category} ({days_elapsed} days elapsed, {household_type}).",
+            "routing_rationale": f"Form submission for {last_category} ({exact_days} days elapsed, {household_type}, verdict={verdict}).",
             "restraint_check_passed": _check_restraint_guardrail(summary_md),
             "nudge_verdict": verdict,
             "model_used": model_used,

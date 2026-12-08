@@ -9,6 +9,8 @@ import uuid
 
 CATEGORIES = {
     "Deep Cleaning & Pest Control": {
+        "durability_window": (60, 90),
+        "is_reactive": False,
         "durability_cycles": [
             {
                 "item": "Bathroom Hard-Water Limescale & Grout Care",
@@ -69,8 +71,17 @@ CATEGORIES = {
             "Day 60: Inspect glass shower partitions & RO/geyser outlets for early hard-water scaling.",
             "Day 75-90: Check under-sink kitchen corners for seasonal pest activity before monsoon/festivals."
         ],
+        "structured_milestones": [
+            (30, "Quick check on kitchen sink trap & chimney baffle filter grease."),
+            (60, "Inspect glass shower partitions & RO/geyser outlets for early hard-water scaling."),
+            (90, "Check under-sink kitchen corners for seasonal pest activity & bathroom grout limescale."),
+            (120, "Full 4-month hard-water limescale & gel pest-control refresh check."),
+            (180, "Semi-annual kitchen degreasing & wet-zone deep-clean check."),
+        ],
     },
     "AC Service & Repair": {
+        "durability_window": (150, 180),
+        "is_reactive": False,
         "durability_cycles": [
             {
                 "item": "AC Mesh Filter Dust Rinse",
@@ -118,8 +129,17 @@ CATEGORIES = {
             "Day 60: Check bathroom geyser descaling (before winter) and kitchen chimney grease buildup.",
             "Day 90: Inspect bathroom exhaust fan and window track dust before seasonal change."
         ],
+        "structured_milestones": [
+            (30, "5-minute DIY AC mesh filter rinse; check RO purifier pre-filter sediment if city water is hard."),
+            (60, "Second DIY mesh filter dust rinse + check bathroom geyser / kitchen chimney grease buildup."),
+            (90, "Inspect indoor AC drain line flow, bathroom exhaust fan, and window track dust."),
+            (150, "Approaching 5-month cooling cycle: inspect indoor coil fins & airflow ahead of next peak season."),
+            (180, "Full 6-month seasonal AC foam-jet wash window."),
+        ],
     },
     "Electrician, Plumber & Carpenter": {
+        "durability_window": None,
+        "is_reactive": True,
         "durability_cycles": [
             {
                 "item": "Minor Hardware Adjustments (Loose Hinge, Bulb, Door Stopper)",
@@ -165,8 +185,16 @@ CATEGORIES = {
             "Day 60: Test all bathroom exhaust fans and MCB trip switches before heavy monsoon/summer load.",
             "Day 90: Batch any accumulated minor hinge alignments or curtain rod loose plugs into one tidy checklist."
         ],
+        "structured_milestones": [
+            (30, "Check under-sink P-trap joints and washing machine inlet hose for silent slow drips."),
+            (60, "Test all bathroom exhaust fans and MCB trip switches before heavy seasonal load."),
+            (90, "Batch any accumulated minor hinge alignments or loose fittings into one checklist (skip if none)."),
+            (150, "Check balcony/window sealant & overhead tank float-valve condition."),
+        ],
     },
     "Appliance Repair": {
+        "durability_window": (180, 365),
+        "is_reactive": False,
         "durability_cycles": [
             {
                 "item": "RO Water Purifier Pre-Filter / Sediment Cartridge",
@@ -217,8 +245,17 @@ CATEGORIES = {
             "Day 60: Check RO water taste/flow (external sediment spun filter typically due around Day 90).",
             "Day 90: Inspect bathroom geyser hot-water pressure and microwave mica sheet for grease spots."
         ],
+        "structured_milestones": [
+            (30, "Clean washing machine lint/coin trap and rinse inlet hose mesh (DIY 5 mins)."),
+            (60, "Run washing machine 60C Tub Clean cycle; check RO water flow & taste."),
+            (90, "Check RO external spun sediment filter (typically due every 90-120 days in hard-water areas)."),
+            (180, "Semi-annual check on bathroom geyser hot-water pressure & fridge door rubber gasket seal."),
+            (270, "9-month RO membrane / internal filter & geyser descaling evaluation."),
+        ],
     },
     "Salon & Spa at Home": {
+        "durability_window": (30, 45),
+        "is_reactive": False,
         "durability_cycles": [
             {
                 "item": "Waxing, Threading & Basic Grooming",
@@ -260,6 +297,14 @@ CATEGORIES = {
             "Day 45-60: While home hygiene is top of mind, check bedroom mattress dust/ac mesh or bathroom hard-water spots.",
             "Day 90: Pre-occasion or seasonal home + personal refresh planning."
         ],
+        "structured_milestones": [
+            (30, "Standard 30-day waxing, threading & facial cleanup renewal check-in."),
+            (45, "End of typical 30-45 day grooming/de-tan cycle window."),
+            (60, "Check bedroom AC mesh / mattress dust & bathroom hard-water spots alongside next grooming cycle."),
+            (90, "Quarter-mark personal grooming + seasonal home refresh planning."),
+            (120, "4-month seasonal salon & home hygiene check-in."),
+            (180, "6-month personal care & upholstery refresh check-in."),
+        ],
     },
 }
 
@@ -268,9 +313,11 @@ def build_ics_calendar(events):
     """
     Generates a clean, standards-compliant .ics calendar string using Python stdlib only.
     Each event dict expects: {'days_from_now': int, 'title': str, 'description': str}
+    Uses exact real future dates computed from today's local date.
     """
     now_utc = datetime.utcnow()
     dtstamp = now_utc.strftime("%Y%m%dT%H%M%SZ")
+    today_date = datetime.now().date()
 
     lines = [
         "BEGIN:VCALENDAR",
@@ -281,10 +328,11 @@ def build_ics_calendar(events):
     ]
 
     for ev in events:
-        days = int(ev.get("days_from_now", 30))
-        target_date = (datetime.now() + timedelta(days=days)).replace(hour=10, minute=0, second=0, microsecond=0)
-        dtstart = target_date.strftime("%Y%m%dT%H%M%S")
-        dtend = (target_date + timedelta(minutes=30)).strftime("%Y%m%dT%H%M%S")
+        days = max(1, int(ev.get("days_from_now", 30)))
+        event_date = today_date + timedelta(days=days)
+        target_dt = datetime.combine(event_date, datetime.min.time()).replace(hour=10, minute=0, second=0)
+        dtstart = target_dt.strftime("%Y%m%dT%H%M%S")
+        dtend = (target_dt + timedelta(minutes=30)).strftime("%Y%m%dT%H%M%S")
         uid = f"{uuid.uuid4()}@homecare-companion.local"
         title = str(ev.get("title", "Home Care Check-In")).replace("\n", " ")
         desc = str(ev.get("description", "")).replace("\n", "\\n")

@@ -35,6 +35,7 @@ SCENARIOS = {
 
 BADGE_STYLES = {
     "SPECIALIST_RECOMMENDED": ("🟢 SPECIALIST RECOMMENDED", "success"),
+    "UPKEEP_DUE_SOON": ("🟠 UPKEEP WINDOW OPEN — DUE SOON", "warning"),
     "MAID_OR_DIY_SUFFICIENT": ("🔵 MAID OR DIY SUFFICIENT — NO BOOKING NEEDED", "info"),
     "WAIT_NOT_DUE_YET": ("🟡 WAIT — NOT DUE YET (RESTRAINT ENFORCED)", "warning"),
 }
@@ -93,7 +94,9 @@ def render_result(result):
                     st.markdown(f"- [ ] {chk}")
 
         elif ctype == "continuity_plan":
-            st.markdown("#### 📅 Day 30–90 Household Watchlist")
+            if card.get("due_now_summary"):
+                st.info(f"**Cycle Status ({card.get('durability_window', '')}):** {card['due_now_summary']}")
+            st.markdown("#### 📅 Upcoming Household Watchlist (Future Dates Only)")
             for m in card.get("milestones", []):
                 st.markdown(f"- **{m['window']}:** {m['check_item']}")
 
@@ -103,7 +106,7 @@ def render_result(result):
                 st.download_button(
                     label="⬇️ Download .ics Maintenance Reminders",
                     data=card.get("ics_content", ""),
-                    file_name="homecare_90day_plan.ics",
+                    file_name=f"homecare_{card.get('days_elapsed', 0)}d_plan.ics",
                     mime="text/calendar",
                     use_container_width=True
                 )
@@ -217,13 +220,18 @@ def main():
             )
             submitted = st.form_submit_button("Generate 90-Day Plan & Continuity Passport", type="primary")
 
+        if "tab2_result" not in st.session_state:
+            st.session_state["tab2_result"] = None
+
         if submitted:
-            with st.spinner("Building personalized 90-day plan & .ics calendar..."):
-                form_result = generate_continuity_plan_direct(
-                    last_cat, days_elapsed, household_type, pro_notes, city_context
+            with st.spinner(f"Building personalized plan for Day {int(days_elapsed)} & .ics calendar..."):
+                st.session_state["tab2_result"] = generate_continuity_plan_direct(
+                    last_cat, int(days_elapsed), household_type, pro_notes, city_context
                 )
+
+        if st.session_state["tab2_result"]:
             st.markdown("---")
-            render_result(form_result)
+            render_result(st.session_state["tab2_result"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,7 @@
+pseudonym_id,city,household_type,anchor_category,last_booking_within_6_months,total_uc_bookings_count,booked_again_within_90_days,repeat_category_if_yes,discovery_channel,post_booking_expectation,subsequent_household_needs,off_app_channels_used,what_stopped_or_triggered_repeat,home_service_mindset,key_verbatim_quote
+P1-Cleaning-NonRep,,Family_Kids_Elders,Deep Cleaning & Pest Control,Yes,,No,None,,,,,,Planned,
+P2-Cleaning-Rep,,Young_Couple,Deep Cleaning & Pest Control,Yes,,Yes,,,,,,,Planned,
+P3-AC-NonRep,,Family_Kids_Elders,AC Service & Repair,Yes,,No,None,,,,,,Reactive,
+P4-AC-Rep,,Bachelor_Shared,AC Service & Repair,Yes,,Yes,,,,,,,Planned,
+P5-Salon-NonRep,,Young_Couple,Salon & Spa at Home,Yes,,No,None,,,,,,Planned,
+P6-Salon-Rep,,Family_Kids_Elders,Salon & Spa at Home,Yes,,Yes,,,,,,,Planned,

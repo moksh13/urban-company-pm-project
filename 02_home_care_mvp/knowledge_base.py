@@ -9,6 +9,7 @@ import uuid
 
 CATEGORIES = {
     "Deep Cleaning & Pest Control": {
+        "domain": "Home & Appliance Care",
         "durability_window": (60, 90),
         "is_reactive": False,
         "durability_cycles": [
@@ -80,6 +81,7 @@ CATEGORIES = {
         ],
     },
     "AC Service & Repair": {
+        "domain": "Home & Appliance Care",
         "durability_window": (150, 180),
         "is_reactive": False,
         "durability_cycles": [
@@ -138,6 +140,7 @@ CATEGORIES = {
         ],
     },
     "Electrician, Plumber & Carpenter": {
+        "domain": "Home & Appliance Care",
         "durability_window": None,
         "is_reactive": True,
         "durability_cycles": [
@@ -193,6 +196,7 @@ CATEGORIES = {
         ],
     },
     "Appliance Repair": {
+        "domain": "Home & Appliance Care",
         "durability_window": (180, 365),
         "is_reactive": False,
         "durability_cycles": [
@@ -254,6 +258,7 @@ CATEGORIES = {
         ],
     },
     "Salon & Spa at Home": {
+        "domain": "Personal Care",
         "durability_window": (30, 45),
         "is_reactive": False,
         "durability_cycles": [
@@ -293,17 +298,16 @@ CATEGORIES = {
             ],
         },
         "adjacent_90day_triggers": [
-            "Day 30: Regular grooming/cleanup cycle check-in.",
-            "Day 45-60: While home hygiene is top of mind, check bedroom mattress dust/ac mesh or bathroom hard-water spots.",
-            "Day 90: Pre-occasion or seasonal home + personal refresh planning."
+            "Day 30: Typical waxing, threading & facial cleanup check-in (book only if needed).",
+            "Day 45: End of standard 30-45 day personal grooming & de-tan cycle.",
+            "Day 60: Personal-care check-in: note preferred stylist/beautician & kit brand for easy future rebooking.",
         ],
         "structured_milestones": [
-            (30, "Standard 30-day waxing, threading & facial cleanup renewal check-in."),
-            (45, "End of typical 30-45 day grooming/de-tan cycle window."),
-            (60, "Check bedroom AC mesh / mattress dust & bathroom hard-water spots alongside next grooming cycle."),
-            (90, "Quarter-mark personal grooming + seasonal home refresh planning."),
-            (120, "4-month seasonal salon & home hygiene check-in."),
-            (180, "6-month personal care & upholstery refresh check-in."),
+            (30, "Typical 30-day waxing, threading & facial cleanup check-in (book only if needed)."),
+            (45, "End of standard 30-45 day personal grooming & de-tan cycle."),
+            (60, "Mid-quarter personal grooming check-in & preferred-kit continuity note."),
+            (75, "Optional pre-event/travel grooming check-in (if hair regrowth or skin dullness is noticeable)."),
+            (90, "Quarterly personal-care & stylist continuity check-in."),
         ],
     },
 }

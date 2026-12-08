@@ -34,10 +34,10 @@ SCENARIOS = {
 }
 
 BADGE_STYLES = {
-    "SPECIALIST_RECOMMENDED": ("🟢 SPECIALIST RECOMMENDED", "success"),
-    "UPKEEP_DUE_SOON": ("🟠 UPKEEP WINDOW OPEN — DUE SOON", "warning"),
-    "MAID_OR_DIY_SUFFICIENT": ("🔵 MAID OR DIY SUFFICIENT — NO BOOKING NEEDED", "info"),
-    "WAIT_NOT_DUE_YET": ("🟡 WAIT — NOT DUE YET (RESTRAINT ENFORCED)", "warning"),
+    "SPECIALIST_RECOMMENDED": ("🟢 Specialist Recommended", "success"),
+    "UPKEEP_DUE_SOON": ("🟠 Upkeep Window Open", "warning"),
+    "MAID_OR_DIY_SUFFICIENT": ("🔵 Maid or DIY Sufficient — No Booking Needed", "info"),
+    "WAIT_NOT_DUE_YET": ("🟡 Wait — Not Due Yet (Restraint Enforced)", "warning"),
 }
 
 
@@ -94,9 +94,7 @@ def render_result(result):
                     st.markdown(f"- [ ] {chk}")
 
         elif ctype == "continuity_plan":
-            if card.get("due_now_summary"):
-                st.info(f"**Cycle Status ({card.get('durability_window', '')}):** {card['due_now_summary']}")
-            st.markdown("#### 📅 Upcoming Household Watchlist (Future Dates Only)")
+            st.markdown("#### 📅 Upcoming Watchlist (Next 90 Days, Max 2 Reminders)")
             for m in card.get("milestones", []):
                 st.markdown(f"- **{m['window']}:** {m['check_item']}")
 

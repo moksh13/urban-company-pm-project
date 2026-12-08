@@ -34,6 +34,7 @@ SCENARIOS = {
 }
 
 BADGE_STYLES = {
+    "URGENT_SAFETY_CHECK": ("🔴 Urgent Safety Check — Immediate Action Needed", "error"),
     "SPECIALIST_RECOMMENDED": ("🟢 Specialist Recommended", "success"),
     "UPKEEP_DUE_SOON": ("🟠 Upkeep Window Open", "warning"),
     "MAID_OR_DIY_SUFFICIENT": ("🔵 Maid or DIY Sufficient — No Booking Needed", "info"),
@@ -48,12 +49,18 @@ def render_result(result):
 
     # 1. Verdict Badge
     label, level = BADGE_STYLES.get(verdict, (f"ℹ️ {verdict}", "info"))
-    if level == "success":
+    if level == "error":
+        st.error(f"**Verdict:** {label}")
+    elif level == "success":
         st.success(f"**Verdict:** {label}")
     elif level == "warning":
         st.warning(f"**Verdict:** {label}")
     else:
         st.info(f"**Verdict:** {label}")
+
+    # Customer-first Warranty / Re-visit check banner when applicable
+    if card and card.get("warranty_check_note"):
+        st.warning(f"🛡️ **Warranty Check First:** {card['warranty_check_note']}")
 
     # 2. Main Conversational Response
     st.markdown(result.get("response_markdown", ""))
@@ -94,31 +101,39 @@ def render_result(result):
                     st.markdown(f"- [ ] {chk}")
 
         elif ctype == "continuity_plan":
-            st.markdown("#### 📅 Upcoming Watchlist (Next 90 Days, Max 2 Reminders)")
-            for m in card.get("milestones", []):
-                st.markdown(f"- **{m['window']}:** {m['check_item']}")
+            milestones = card.get("milestones", [])
+            if milestones:
+                st.markdown("#### 📅 Upcoming Watchlist (Next 90 Days, Max 2 Reminders)")
+                for m in milestones:
+                    st.markdown(f"- **{m['window']}:** {m['check_item']}")
+            else:
+                st.info("ℹ️ **On-demand category** — no routine booking needed until a real issue comes up.")
 
             col_dl, col_pass = st.columns([1, 2])
             with col_dl:
                 st.markdown("#### 📆 Calendar Reminders")
-                st.download_button(
-                    label="⬇️ Download .ics Maintenance Reminders",
-                    data=card.get("ics_content", ""),
-                    file_name=f"homecare_{card.get('days_elapsed', 0)}d_plan.ics",
-                    mime="text/calendar",
-                    use_container_width=True
-                )
+                if milestones and card.get("ics_content"):
+                    st.download_button(
+                        label="⬇️ Download .ics Maintenance Reminders",
+                        data=card.get("ics_content", ""),
+                        file_name=f"homecare_{card.get('days_elapsed', 0)}d_plan.ics",
+                        mime="text/calendar",
+                        use_container_width=True
+                    )
+                else:
+                    st.caption("No scheduled reminders generated (on-demand trade).")
             with col_pass:
                 st.markdown("#### 🪪 Service & Pro Continuity Passport (Copyable)")
                 st.code(card.get("continuity_passport", ""), language="text")
 
     # 4. Expandable Agent Tool & Restraint Trace
     with st.expander("🔍 Agent Tool & Restraint Trace (Part 7 Audit View)"):
-        t1, t2, t3, t4 = st.columns(4)
+        t1, t2, t3, t4, t5 = st.columns(5)
         t1.metric("Selected Tool", trace.get("selected_tool", "N/A"))
-        t2.metric("Nudge Verdict", trace.get("nudge_verdict", "N/A"))
-        t3.metric("Restraint Check", "PASSED ✅" if trace.get("restraint_check_passed") else "FLAGGED ⚠️")
-        t4.metric("Latency", f"{trace.get('latency_ms', 0)} ms")
+        t2.metric("Notes Class", trace.get("notes_classification", "N/A (Chat)"))
+        t3.metric("Nudge Verdict", trace.get("nudge_verdict", "N/A"))
+        t4.metric("Restraint Check", "PASSED ✅" if trace.get("restraint_check_passed") else "FLAGGED ⚠️")
+        t5.metric("Latency", f"{trace.get('latency_ms', 0)} ms")
         st.caption(f"**Routing Rationale:** {trace.get('routing_rationale')} | **Model:** `{trace.get('model_used')}`")
 
 
@@ -214,7 +229,7 @@ def main():
 
             pro_notes = st.text_input(
                 "Optional Job / Appliance Continuity Notes (No PII)",
-                placeholder="e.g., 1.5T split AC in master bedroom; pro cleaned drain tray; prefers morning slot"
+                placeholder="e.g., 1.5T split AC; prefers morning slot — OR describe any active issue (e.g., 'fridge stopped cooling')"
             )
             submitted = st.form_submit_button("Generate 90-Day Plan & Continuity Passport", type="primary")
 

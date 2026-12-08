@@ -10,6 +10,7 @@ import uuid
 CATEGORIES = {
     "Deep Cleaning & Pest Control": {
         "domain": "Home & Appliance Care",
+        "is_on_demand": False,
         "durability_window": (60, 90),
         "is_reactive": False,
         "durability_cycles": [
@@ -82,6 +83,7 @@ CATEGORIES = {
     },
     "AC Service & Repair": {
         "domain": "Home & Appliance Care",
+        "is_on_demand": False,
         "durability_window": (150, 180),
         "is_reactive": False,
         "durability_cycles": [
@@ -141,6 +143,7 @@ CATEGORIES = {
     },
     "Electrician, Plumber & Carpenter": {
         "domain": "Home & Appliance Care",
+        "is_on_demand": True,
         "durability_window": None,
         "is_reactive": True,
         "durability_cycles": [
@@ -197,8 +200,9 @@ CATEGORIES = {
     },
     "Appliance Repair": {
         "domain": "Home & Appliance Care",
-        "durability_window": (180, 365),
-        "is_reactive": False,
+        "is_on_demand": True,
+        "durability_window": None,
+        "is_reactive": True,
         "durability_cycles": [
             {
                 "item": "RO Water Purifier Pre-Filter / Sediment Cartridge",
@@ -259,6 +263,7 @@ CATEGORIES = {
     },
     "Salon & Spa at Home": {
         "domain": "Personal Care",
+        "is_on_demand": False,
         "durability_window": (30, 45),
         "is_reactive": False,
         "durability_cycles": [

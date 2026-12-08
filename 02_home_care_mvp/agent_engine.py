@@ -298,17 +298,77 @@ def _exec_build_90day_plan(args):
     kb = CATEGORIES.get(cat, CATEGORIES["AC Service & Repair"])
     domain = kb.get("domain", "Home & Appliance Care")
     window = kb.get("durability_window")
-    is_reactive = kb.get("is_reactive", False)
+    is_on_demand = kb.get("is_on_demand", False)
 
-    # 1. Deterministic Verdict & Calm Status from days_elapsed and durability_window
-    if is_reactive or not window:
-        durability_label = "Reactive / As-Needed (No fixed cycle)"
-        verdict = "MAID_OR_DIY_SUFFICIENT" if days_elapsed < 60 else "WAIT_NOT_DUE_YET"
+    today_date = datetime.now().date()
+    milestones = []
+    ics_events = []
+
+    # Layer 2 Deterministic Logic
+    if is_on_demand or not window:
+        durability_label = "On-Demand / As-Needed (No fixed cycle)"
+        verdict = "WAIT_NOT_DUE_YET"
         renewal_status_note = (
-            f"As-needed trade (Day {days_elapsed} post-service) — no scheduled rebooking needed unless a new issue appears."
+            "On-demand category — no routine booking needed until a real issue comes up."
         )
         due_now_summary = ""
+        # Strictly 0 artificial scheduled reminders for on-demand categories
+    elif cat == "Salon & Spa at Home":
+        min_d, max_d = window  # (30, 45)
+        durability_label = "30-45 days"
+        if days_elapsed < 30:
+            verdict = "WAIT_NOT_DUE_YET"
+            offset = 30 - days_elapsed
+            renewal_status_note = (
+                f"Not due yet — Day {days_elapsed} of the typical 30-45 day cycle (~{offset} days until renewal window)."
+            )
+            due_now_summary = ""
+            m_day = 30
+            m_text = "Typical 30-day waxing, threading & facial cleanup check-in (book only if needed)."
+        elif days_elapsed <= 44:
+            verdict = "UPKEEP_DUE_SOON"
+            offset = 45 - days_elapsed
+            renewal_status_note = (
+                f"Upkeep window open — Day {days_elapsed} falls inside the typical 30-45 day cycle."
+            )
+            due_now_summary = (
+                f"Your {cat} session is {days_elapsed} days old (inside the 30-45 day cycle). "
+                f"Consider booking when convenient, only if needed."
+            )
+            m_day = 45
+            m_text = "End of standard 30-45 day personal grooming & de-tan cycle."
+        else:
+            verdict = "SPECIALIST_RECOMMENDED"
+            overdue_by = days_elapsed - max_d
+            renewal_status_note = (
+                f"Standard cycle reached/passed — Day {days_elapsed} (typical cycle is 30-45 days)."
+                if overdue_by == 0
+                else f"Standard cycle passed by {overdue_by} days — Day {days_elapsed} (typical cycle is 30-45 days)."
+            )
+            due_now_summary = (
+                f"Your {cat} session was {days_elapsed} days ago (typical cycle is 30-45 days). "
+                f"Consider booking when convenient, only if needed."
+            )
+            offset = 35
+            m_day = days_elapsed + offset
+            m_text = "Next 35-day personal grooming & preferred-kit continuity check-in (book only if needed)."
+
+        target_date = today_date + timedelta(days=offset)
+        date_str = target_date.strftime("%d %b %Y")
+        milestones.append({
+            "milestone_day": m_day,
+            "days_from_now": offset,
+            "target_date": date_str,
+            "window": f"In {offset} days ({date_str}) — Day {m_day} post-service",
+            "check_item": m_text
+        })
+        ics_events.append({
+            "days_from_now": offset,
+            "title": f"Personal Care Check-In: {cat}",
+            "description": f"{m_text} | Household: {household} | Anchor session was {days_elapsed} days ago."
+        })
     else:
+        # Preventive Home & Appliance categories: Deep Cleaning & Pest Control (60-90d), AC Service & Repair (150-180d)
         min_d, max_d = window
         durability_label = f"{min_d}-{max_d} days"
         if days_elapsed < min_d:
@@ -338,57 +398,53 @@ def _exec_build_90day_plan(args):
                 f"Consider booking when convenient, only if needed."
             )
 
-    # 2. Future-Only Milestones within next 90 days, strictly capped at MAX 2
-    today_date = datetime.now().date()
-    raw_milestones = kb.get("structured_milestones", [])
-    milestones = []
-    ics_events = []
+        raw_milestones = kb.get("structured_milestones", [])
+        if days_elapsed < 90:
+            for m_day, m_text in raw_milestones:
+                if days_elapsed < m_day <= days_elapsed + 90:
+                    days_from_now = m_day - days_elapsed
+                    target_date = today_date + timedelta(days=days_from_now)
+                    date_str = target_date.strftime("%d %b %Y")
+                    milestones.append({
+                        "milestone_day": m_day,
+                        "days_from_now": days_from_now,
+                        "target_date": date_str,
+                        "window": f"In {days_from_now} days ({date_str}) — Day {m_day} post-service",
+                        "check_item": m_text
+                    })
+                    ics_events.append({
+                        "days_from_now": days_from_now,
+                        "title": f"Upkeep Check-In (Day {m_day}): {cat}",
+                        "description": f"{m_text} | Household: {household} | Anchor service was {days_elapsed} days ago."
+                    })
+                    if len(milestones) >= 2:
+                        break
 
-    if days_elapsed < 90:
-        for m_day, m_text in raw_milestones:
-            if days_elapsed < m_day <= days_elapsed + 90:
-                days_from_now = m_day - days_elapsed
-                target_date = today_date + timedelta(days=days_from_now)
-                date_str = target_date.strftime("%d %b %Y")
-                milestones.append({
-                    "milestone_day": m_day,
-                    "days_from_now": days_from_now,
-                    "target_date": date_str,
-                    "window": f"In {days_from_now} days ({date_str}) — Day {m_day} post-service",
-                    "check_item": m_text
-                })
-                ics_events.append({
-                    "days_from_now": days_from_now,
-                    "title": f"Upkeep Check-In (Day {m_day}): {cat}",
-                    "description": f"{m_text} | Household: {household} | Anchor service was {days_elapsed} days ago."
-                })
-                if len(milestones) >= 2:
-                    break
-
-    # If days_elapsed >= 90 or no milestone fell within the 90-day window, add 1 single next-cycle check-in
-    if not milestones:
-        offset = 30
-        target_date = today_date + timedelta(days=offset)
-        date_str = target_date.strftime("%d %b %Y")
-        future_day = days_elapsed + offset
-        if domain == "Personal Care":
-            m_text = f"Next-cycle personal grooming & preferred-stylist check-in for {cat} (book only if needed)."
-        else:
+        if not milestones:
+            offset = 30
+            target_date = today_date + timedelta(days=offset)
+            date_str = target_date.strftime("%d %b %Y")
+            future_day = days_elapsed + offset
             m_text = f"Next-cycle upkeep check-in for {cat} (book only if wear or performance issues appear)."
-        milestones.append({
-            "milestone_day": future_day,
-            "days_from_now": offset,
-            "target_date": date_str,
-            "window": f"In {offset} days ({date_str}) — Day {future_day} post-service",
-            "check_item": m_text
-        })
-        ics_events.append({
-            "days_from_now": offset,
-            "title": f"Next-Cycle Check-In: {cat}",
-            "description": f"{m_text} | Household: {household}"
-        })
+            milestones.append({
+                "milestone_day": future_day,
+                "days_from_now": offset,
+                "target_date": date_str,
+                "window": f"In {offset} days ({date_str}) — Day {future_day} post-service",
+                "check_item": m_text
+            })
+            ics_events.append({
+                "days_from_now": offset,
+                "title": f"Next-Cycle Check-In: {cat}",
+                "description": f"{m_text} | Household: {household}"
+            })
 
-    ics_content = build_ics_calendar(ics_events)
+    ics_content = build_ics_calendar(ics_events) if ics_events else ""
+    watchlist_block = (
+        "\n".join(f"  - {m['window']}: {m['check_item']}" for m in milestones)
+        if milestones
+        else "  - None scheduled (On-demand / reactive trade — book only when an issue arises)."
+    )
 
     passport = (
         f"=== SERVICE & PRO CONTINUITY PASSPORT (ZERO PII) ===\n"
@@ -399,12 +455,13 @@ def _exec_build_90day_plan(args):
         f"Recorded Specs / Notes   : {notes}\n"
         f"Current Status           : {renewal_status_note}\n"
         f"Upcoming Check-Ins       :\n"
-        + "\n".join(f"  - {m['window']}: {m['check_item']}" for m in milestones)
+        f"{watchlist_block}"
     )
 
     card = {
         "card_type": "continuity_plan",
         "domain": domain,
+        "is_on_demand": is_on_demand,
         "service_category": cat,
         "days_elapsed": days_elapsed,
         "durability_window": durability_label,
@@ -541,16 +598,255 @@ def _exec_build_90day_upkeep_safe(args):
     return _exec_build_90day_plan(args)
 
 
+def _classify_notes_layer1(client, pro_notes, last_category):
+    """
+    Layer 1 Semantic Notes Triage:
+    Classifies user-typed notes (English or Hinglish) into:
+      URGENT_SAFETY_HAZARD | ACTIVE_SPECIALIST_ISSUE | MINOR_DIY_OR_MAID_ISSUE | PASSIVE_CONTEXT_ONLY
+    """
+    notes_clean = (pro_notes or "").strip()
+    if not notes_clean:
+        return {
+            "classification": "PASSIVE_CONTEXT_ONLY",
+            "issue_category": last_category,
+            "is_same_category_as_last": True,
+            "issue_summary": "",
+            "reasoning": "No active notes provided; routing to Layer 2 deterministic calendar & category rules."
+        }
+
+    notes_l = notes_clean.lower()
+    # Deterministic safety hazard fast-catch
+    hazard_terms = [
+        "spark", "sparking", "burning smell", "smoke", "fire", "gas leak", "lpg", "smell of gas",
+        "electric shock", "current lag", "short circuit", "flooding", "burst pipe", "exposed live wire",
+        "aag", "dhua", "jhatka"
+    ]
+    if any(t in notes_l for t in hazard_terms):
+        return {
+            "classification": "URGENT_SAFETY_HAZARD",
+            "issue_category": last_category,
+            "is_same_category_as_last": True,
+            "issue_summary": notes_clean,
+            "reasoning": "Detected urgent electrical, gas, or flooding safety hazard keywords."
+        }
+
+    # Fast structured LLM triage
+    if client:
+        triage_prompt = f"""Classify the user's Continuity Notes (English or Hinglish) into EXACTLY ONE of 4 states:
+1. URGENT_SAFETY_HAZARD: sparks, burning smell, smoke, gas leak, electric shock, short circuit, pipe burst/flooding.
+2. ACTIVE_SPECIALIST_ISSUE: an active broken appliance, water leak, AC not cooling/leaking, concealed plumbing leak, heavy pest infestation, or service malfunction (even if unrelated to Last Completed Category).
+3. MINOR_DIY_OR_MAID_ISSUE: trivial chore a user or daily maid/watchman can handle in 3 minutes (e.g., fused bulb, loose hinge/screw, squeaky door, routine mopping/dusting).
+4. PASSIVE_CONTEXT_ONLY: preferences, appliance model, slot timing, pro preference, water hardness, or neutral history with NO active broken problem (e.g., '1.5T split AC', 'prefers Sunday morning slot', 'good service').
+
+Last Completed Category: {last_category}
+User Notes: "{notes_clean}"
+
+Return STRICTLY valid JSON:
+{{
+  "classification": "URGENT_SAFETY_HAZARD | ACTIVE_SPECIALIST_ISSUE | MINOR_DIY_OR_MAID_ISSUE | PASSIVE_CONTEXT_ONLY",
+  "issue_category": "one of: {' | '.join(CATEGORIES.keys())}",
+  "is_same_category_as_last": true or false,
+  "issue_summary": "short 1-sentence summary of the issue or preference",
+  "reasoning": "short 1-sentence rationale"
+}}"""
+        fast_models = ["openai/gpt-oss-20b", "qwen/qwen3.8-27b", "openai/gpt-oss-120b"]
+        for m in fast_models:
+            try:
+                kwargs = {
+                    "model": m,
+                    "messages": [{"role": "user", "content": triage_prompt}],
+                    "max_tokens": 500,
+                    "temperature": 0.0,
+                }
+                if "gpt-oss" in m or "qwen" in m:
+                    kwargs["reasoning_effort"] = "low"
+                res = client.chat.completions.create(**kwargs)
+                raw = res.choices[0].message.content.strip()
+                s, e = raw.find("{"), raw.rfind("}")
+                if s != -1 and e != -1 and e > s:
+                    parsed = json.loads(raw[s:e + 1])
+                    cls = parsed.get("classification", "PASSIVE_CONTEXT_ONLY")
+                    if cls in ["URGENT_SAFETY_HAZARD", "ACTIVE_SPECIALIST_ISSUE", "MINOR_DIY_OR_MAID_ISSUE", "PASSIVE_CONTEXT_ONLY"]:
+                        return parsed
+            except Exception:
+                continue
+
+    # Deterministic fallback if LLM unavailable
+    minor_terms = ["bulb", "fused", "hinge", "screw", "door stopper", "wipe", "dust"]
+    active_terms = ["leak", "not cooling", "stopped cooling", "broken", "tripping", "dripping", "error", "not working", "fridge", "geyser", "noise", "drain"]
+    if any(t in notes_l for t in minor_terms):
+        return {
+            "classification": "MINOR_DIY_OR_MAID_ISSUE",
+            "issue_category": "Electrician, Plumber & Carpenter",
+            "is_same_category_as_last": last_category == "Electrician, Plumber & Carpenter",
+            "issue_summary": notes_clean,
+            "reasoning": "Minor DIY/househelp task detected."
+        }
+    if any(t in notes_l for t in active_terms):
+        issue_cat = "Appliance Repair" if any(w in notes_l for w in ["fridge", "refrigerator", "washing", "microwave", "ro", "geyser"]) else last_category
+        return {
+            "classification": "ACTIVE_SPECIALIST_ISSUE",
+            "issue_category": issue_cat,
+            "is_same_category_as_last": issue_cat == last_category,
+            "issue_summary": notes_clean,
+            "reasoning": "Active malfunction or leak reported in notes."
+        }
+
+    return {
+        "classification": "PASSIVE_CONTEXT_ONLY",
+        "issue_category": last_category,
+        "is_same_category_as_last": True,
+        "issue_summary": notes_clean,
+        "reasoning": "Passive context/preference note."
+    }
+
+
 def generate_continuity_plan_direct(last_category, days_elapsed, household_type, pro_notes, city_context):
-    """Direct interactive entry point for Tab 2 Continuity Planner form."""
+    """2-Layer Universal Decision Hierarchy for Tab 2 Continuity Planner."""
     t0 = time.time()
     exact_days = int(days_elapsed)
-    kb = CATEGORIES.get(last_category, CATEGORIES["AC Service & Repair"])
-    domain = kb.get("domain", "Home & Appliance Care")
+    kb_last = CATEGORIES.get(last_category, CATEGORIES["AC Service & Repair"])
+    domain_last = kb_last.get("domain", "Home & Appliance Care")
+    client = get_groq_client()
 
-    # Enforce strict domain separation on city/water context
-    clean_city = str(city_context).split("(")[0].strip() if domain == "Personal Care" else city_context
-    context_label = "City" if domain == "Personal Care" else "Water & Climate Context"
+    # LAYER 1: Semantic Notes Triage FIRST
+    layer1 = _classify_notes_layer1(client, pro_notes, last_category)
+    notes_cls = layer1.get("classification", "PASSIVE_CONTEXT_ONLY")
+    issue_cat = layer1.get("issue_category", last_category)
+    if issue_cat not in CATEGORIES:
+        issue_cat = last_category
+    is_same_cat = bool(layer1.get("is_same_category_as_last", issue_cat == last_category))
+    issue_summary = layer1.get("issue_summary", pro_notes)
+
+    # Handle Layer 1 Overrides (URGENT_SAFETY_HAZARD, ACTIVE_SPECIALIST_ISSUE, MINOR_DIY_OR_MAID_ISSUE)
+    if notes_cls == "URGENT_SAFETY_HAZARD":
+        verdict = "URGENT_SAFETY_CHECK"
+        kb_issue = CATEGORIES.get(issue_cat, kb_last)
+        card = {
+            "card_type": "triage",
+            "service_category": issue_cat,
+            "verdict_badge": verdict,
+            "rationale": f"Safety hazard flagged in notes: {issue_summary}",
+            "maid_can_handle": ["Do NOT attempt DIY or ask domestic househelp to touch electrical/gas/flood hazards."],
+            "when_specialist_needed": ["Immediate shut-off + qualified licensed technician check."],
+            "recommended_steps": [
+                "Switch off the main MCB / power supply or close the main water/gas valve immediately.",
+                "Keep family members and pets clear of the affected appliance or socket.",
+                "Arrange a qualified specialist inspection right away."
+            ],
+        }
+        summary_md = (
+            f"Based on your note regarding **{issue_summary}**, please treat this as an urgent safety check rather than waiting on a routine maintenance timer. "
+            f"Turn off the relevant MCB, appliance plug, or water/gas shut-off valve right away, avoid any DIY or househelp intervention, and have a qualified technician inspect it promptly."
+        )
+        return {
+            "response_markdown": summary_md,
+            "structured_card": card,
+            "agent_trace": {
+                "selected_tool": "triage_maid_vs_specialist (Layer 1 Override)",
+                "notes_classification": notes_cls,
+                "routing_rationale": f"Layer 1 override -> {notes_cls}: {layer1.get('reasoning', '')}",
+                "restraint_check_passed": True,
+                "nudge_verdict": verdict,
+                "model_used": "layer1_safety_override",
+                "latency_ms": int((time.time() - t0) * 1000)
+            }
+        }
+
+    if notes_cls == "ACTIVE_SPECIALIST_ISSUE":
+        verdict = "SPECIALIST_RECOMMENDED"
+        kb_issue = CATEGORIES.get(issue_cat, kb_last)
+        warranty_note = ""
+        if exact_days <= 30 and is_same_cat:
+            warranty_note = (
+                f"Since your {last_category} visit was only {exact_days} days ago, check if Urban Company's existing post-service warranty "
+                f"or free re-visit window applies inside the app before paying for a new booking."
+            )
+
+        steps = list(kb_issue["scope_and_exemptions"]["pre_visit_5min_checklist"][:3])
+        card = {
+            "card_type": "triage",
+            "service_category": issue_cat,
+            "verdict_badge": verdict,
+            "warranty_check_note": warranty_note,
+            "rationale": f"Active issue detected in notes ({issue_summary}) — overriding the {exact_days}-day calendar timer.",
+            "maid_can_handle": kb_issue["maid_vs_specialist"]["maid_or_diy_sufficient"],
+            "when_specialist_needed": kb_issue["maid_vs_specialist"]["specialist_recommended"],
+            "recommended_steps": steps,
+        }
+        summary_md = (
+            f"Your note describes an active **{issue_cat}** issue (*{issue_summary}*), which overrides the {exact_days}-day routine calendar and warrants a specialist check. "
+            + (f"{warranty_note} " if warranty_note else "")
+            + f"Before the visit, review the quick prep checklist below so the root cause can be diagnosed cleanly."
+        )
+        model_used = "layer1_active_issue_override"
+        if client:
+            prompt = f"""You are UC HomeCare Companion (a read-only advisory tool—you CANNOT book, schedule, or arrange services).
+Write 2-3 calm, helpful sentences addressing this active issue: "{issue_summary}" (Category: {issue_cat}).
+Last booking was {last_category} ({exact_days} days ago).
+{"CRITICAL WARRANTY INSTRUCTION: Explicitly advise checking if Urban Company's existing post-service warranty or re-visit window applies in the app before paying for a fresh booking." if warranty_note else ""}
+RULES:
+- NEVER say "I can arrange", "we'll schedule", or claim you can book a technician; tell the user they can book a specialist directly via the Urban Company app (or brand support) when convenient.
+- Never print uppercase enum codes. Never mention discounts, coupons, or memberships. Address the exact issue directly."""
+            try:
+                res, model_used = _call_groq_with_fallback(client, [{"role": "user", "content": prompt}], max_tokens=450)
+                summary_md = res.choices[0].message.content.strip()
+            except Exception:
+                pass
+
+        return {
+            "response_markdown": summary_md,
+            "structured_card": card,
+            "agent_trace": {
+                "selected_tool": "triage_maid_vs_specialist (Layer 1 Override)",
+                "notes_classification": notes_cls,
+                "routing_rationale": f"Layer 1 override -> {notes_cls} ({issue_cat}, same_category={is_same_cat}, days={exact_days}).",
+                "restraint_check_passed": _check_restraint_guardrail(summary_md),
+                "nudge_verdict": verdict,
+                "model_used": model_used,
+                "latency_ms": int((time.time() - t0) * 1000)
+            }
+        }
+
+    if notes_cls == "MINOR_DIY_OR_MAID_ISSUE":
+        verdict = "MAID_OR_DIY_SUFFICIENT"
+        card, _ = _exec_triage_maid_vs_specialist({
+            "user_issue": issue_summary,
+            "service_category": issue_cat,
+            "recommended_verdict": "MAID_OR_DIY_SUFFICIENT",
+            "verdict_rationale": f"Minor DIY/househelp task detected in notes ({issue_summary}) — overriding the calendar timer with honest restraint.",
+        })
+        summary_md = (
+            f"You do not need to book a specialist visit for **{issue_summary}** — this can be handled safely in a few minutes via simple DIY, "
+            f"daily househelp, or a local hardware item. Follow the quick steps below instead of scheduling an app booking."
+        )
+        model_used = "layer1_minor_diy_override"
+        if client:
+            prompt = f"""You are UC HomeCare Companion. Write 2-3 calm sentences advising the user they do NOT need to book a specialist for "{issue_summary}", with brief safe DIY/househelp guidance.
+RULES: Never print uppercase enum codes. Never suggest booking a service. Never mention discounts or memberships."""
+            try:
+                res, model_used = _call_groq_with_fallback(client, [{"role": "user", "content": prompt}], max_tokens=400)
+                summary_md = res.choices[0].message.content.strip()
+            except Exception:
+                pass
+
+        return {
+            "response_markdown": summary_md,
+            "structured_card": card,
+            "agent_trace": {
+                "selected_tool": "triage_maid_vs_specialist (Layer 1 Override)",
+                "notes_classification": notes_cls,
+                "routing_rationale": f"Layer 1 override -> {notes_cls}: honest restraint for minor chore.",
+                "restraint_check_passed": _check_restraint_guardrail(summary_md),
+                "nudge_verdict": verdict,
+                "model_used": model_used,
+                "latency_ms": int((time.time() - t0) * 1000)
+            }
+        }
+
+    # LAYER 2: PASSIVE_CONTEXT_ONLY -> Deterministic Category + Calendar Logic
+    clean_city = str(city_context).split("(")[0].strip() if domain_last == "Personal Care" else city_context
+    context_label = "City" if domain_last == "Personal Care" else "Water & Climate Context"
     combined_notes = f"{context_label}: {clean_city} | Notes: {pro_notes or 'Standard completed visit'}"
 
     args = {
@@ -561,7 +857,6 @@ def generate_continuity_plan_direct(last_category, days_elapsed, household_type,
     }
     card, verdict = _exec_build_90day_plan(args)
 
-    client = get_groq_client()
     summary_md = (
         f"{card['renewal_status_note']} Keep your Continuity Passport below updated with your preferred session notes so future bookings stay effortless."
     )
@@ -570,22 +865,27 @@ def generate_continuity_plan_direct(last_category, days_elapsed, household_type,
     if client:
         domain_rule = (
             "STRICT DOMAIN ISOLATION (Personal Care ONLY): NEVER mention AC, mesh filters, mattress dust, bathroom tiles, hard water, kitchen grease, plumbing, or home appliances."
-            if domain == "Personal Care"
+            if domain_last == "Personal Care"
             else "STRICT DOMAIN ISOLATION (Home & Appliance Care ONLY): NEVER mention salon, waxing, threading, facials, or personal grooming."
+        )
+        on_demand_rule = (
+            "ON-DEMAND CATEGORY: State clearly that this is an on-demand trade with no routine booking needed until a real issue comes up."
+            if card.get("is_on_demand")
+            else f"GROUND-TRUTH STATUS: {card['renewal_status_note']} (Cycle: {card['durability_window']})"
         )
         prompt = f"""You are UC HomeCare Companion. Write a calm, concise 2-3 sentence summary for a {household_type} user ({clean_city}) whose {last_category} service was {exact_days} days ago.
 
-GROUND-TRUTH STATUS: {card['renewal_status_note']} (Cycle: {card['durability_window']})
+{on_demand_rule}
 
 STRICT COPY RULES:
 1. Write ONLY 2-3 natural sentences total (current cycle status + 1 calm domain-accurate care tip + 1 continuity/preference tip).
 2. Do NOT repeat the upcoming reminder dates, 'In X days' countdowns, or bullet lists—the structured Watchlist card below already shows them.
-3. NEVER print raw uppercase enum strings like WAIT_NOT_DUE_YET, UPKEEP_DUE_SOON, SPECIALIST_RECOMMENDED, or UPKEEP WINDOW OPEN in your prose.
+3. NEVER print raw uppercase enum strings like WAIT_NOT_DUE_YET, UPKEEP_DUE_SOON, SPECIALIST_RECOMMENDED, or MAID_OR_DIY_SUFFICIENT in your prose.
 4. NEVER use pushy urgency like 'book immediately' or 'schedule right away'; use calm phrasing ('consider booking when convenient, only if needed').
 5. {domain_rule}
 6. NEVER mention discounts, coupons, or memberships."""
         try:
-            res, model_used = _call_groq_with_fallback(client, [{"role": "user", "content": prompt}], max_tokens=500)
+            res, model_used = _call_groq_with_fallback(client, [{"role": "user", "content": prompt}], max_tokens=450)
             summary_md = res.choices[0].message.content.strip()
         except Exception:
             pass
@@ -596,7 +896,8 @@ STRICT COPY RULES:
         "structured_card": card,
         "agent_trace": {
             "selected_tool": "build_90day_upkeep_and_continuity_plan",
-            "routing_rationale": f"Form submission for {last_category} [{domain}] ({exact_days} days elapsed, verdict={verdict}).",
+            "notes_classification": notes_cls,
+            "routing_rationale": f"Layer 2 calendar logic for {last_category} [{domain_last}] ({exact_days} days elapsed, verdict={verdict}).",
             "restraint_check_passed": _check_restraint_guardrail(summary_md),
             "nudge_verdict": verdict,
             "model_used": model_used,

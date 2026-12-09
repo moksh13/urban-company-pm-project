@@ -278,6 +278,18 @@ CATEGORIES = {
                 "why_it_fades": "Skin turnover and sun/pollution exposure cycle (~4-6 weeks)."
             },
         ],
+        "mens_grooming_cycles": [
+            {
+                "item": "Men's Haircut, Neckline & Sideburn Tidy-Up",
+                "cycle_days": "21-35 days (3-5 weeks)",
+                "why_it_fades": "Hair around ears and neckline loses clean edges after 3-5 weeks; noting clipper guard numbers keeps results consistent."
+            },
+            {
+                "item": "Beard Trim & Shaping",
+                "cycle_days": "14-28 days (2-4 weeks)",
+                "why_it_fades": "Cheek/neck lines grow out evenly; maintaining preferred guard settings and stylist continuity saves explanation time."
+            },
+        ],
         "maid_vs_specialist": {
             "maid_or_diy_sufficient": [
                 "Weekly sheet masks, simple body exfoliation scrubs, basic nail trimming/polish removal.",

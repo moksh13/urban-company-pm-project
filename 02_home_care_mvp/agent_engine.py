@@ -126,7 +126,12 @@ TOOL_SCHEMAS = [
                     },
                     "days_elapsed": {
                         "type": "integer",
-                        "description": "Days elapsed since the completed booking (default 21 if '3 weeks ago')."
+                        "description": "Exact days elapsed ONLY if explicitly stated by the user; pass -1 if the user did NOT mention when their last service was (never guess)."
+                    },
+                    "sub_profile": {
+                        "type": "string",
+                        "enum": ["standard", "mens_grooming", "general_salon"],
+                        "description": "Use 'mens_grooming' if user asks about men's haircuts/beard grooming; otherwise 'standard'."
                     },
                     "household_type": {
                         "type": "string",
@@ -137,7 +142,7 @@ TOOL_SCHEMAS = [
                         "description": "Any details about the appliance, water hardness, or job notes to save in Passport."
                     }
                 },
-                "required": ["last_service_category", "days_elapsed"]
+                "required": ["last_service_category"]
             }
         }
     }
@@ -293,21 +298,45 @@ def _exec_explain_scope_and_exemptions(args):
 
 def _exec_build_90day_plan(args):
     cat = args.get("last_service_category", "AC Service & Repair")
-    days_elapsed = int(args.get("days_elapsed", 21))
+    raw_days = args.get("days_elapsed", None)
+    days_elapsed = None if raw_days is None or int(raw_days) < 0 else int(raw_days)
     household = args.get("household_type", "Urban Family Household")
     notes = args.get("pro_or_job_notes", "Completed smoothly with zero defects.")
+    sub_profile = args.get("sub_profile", "standard")
+    if cat == "Salon & Spa at Home" and sub_profile == "standard":
+        if any(w in str(notes).lower() for w in ["haircut", "men's", "mens", "beard", "trim", "shave"]):
+            sub_profile = "mens_grooming"
 
     kb = CATEGORIES.get(cat, CATEGORIES["AC Service & Repair"])
     domain = kb.get("domain", "Home & Appliance Care")
     window = kb.get("durability_window")
     is_on_demand = kb.get("is_on_demand", False)
+    active_cycles = (
+        kb.get("mens_grooming_cycles", kb["durability_cycles"])
+        if sub_profile == "mens_grooming"
+        else kb["durability_cycles"]
+    )
 
     today_date = datetime.now().date()
     milestones = []
     ics_events = []
 
+    # Handle unknown days_elapsed cleanly (NEVER invent a day count)
+    if days_elapsed is None and not is_on_demand:
+        if sub_profile == "mens_grooming":
+            durability_label = "21-35 days (3-5 weeks)"
+        elif window:
+            durability_label = f"{window[0]}-{window[1]} days"
+        else:
+            durability_label = "As needed"
+        verdict = "WAIT_NOT_DUE_YET"
+        renewal_status_note = (
+            f"Last visit timing not specified — typical cycle is {durability_label}. "
+            f"Share when your last visit was (or use Tab 2) for exact dates."
+        )
+        due_now_summary = ""
     # Layer 2 Deterministic Logic
-    if is_on_demand or not window:
+    elif is_on_demand or not window:
         durability_label = "On-Demand / As-Needed (No fixed cycle)"
         verdict = "WAIT_NOT_DUE_YET"
         renewal_status_note = (
@@ -442,16 +471,20 @@ def _exec_build_90day_plan(args):
             })
 
     ics_content = build_ics_calendar(ics_events) if ics_events else ""
-    watchlist_block = (
-        "\n".join(f"  - {m['window']}: {m['check_item']}" for m in milestones)
-        if milestones
-        else "  - None scheduled (On-demand / reactive trade — book only when an issue arises)."
-    )
+    if days_elapsed is None and not is_on_demand:
+        watchlist_block = "  - Share how many days ago your last visit was (or use Tab 2) to generate exact calendar dates."
+        elapsed_label = "Date not specified"
+    elif milestones:
+        watchlist_block = "\n".join(f"  - {m['window']}: {m['check_item']}" for m in milestones)
+        elapsed_label = f"{days_elapsed} days ago"
+    else:
+        watchlist_block = "  - None scheduled (On-demand / reactive trade — book only when an issue arises)."
+        elapsed_label = f"{days_elapsed} days ago"
 
     passport = (
         f"=== SERVICE & PRO CONTINUITY PASSPORT (ZERO PII) ===\n"
         f"Domain                   : {domain}\n"
-        f"Anchor Service Completed : {cat} ({days_elapsed} days ago)\n"
+        f"Anchor Service Completed : {cat} ({elapsed_label})\n"
         f"Standard Cycle Window    : {durability_label}\n"
         f"Household Profile        : {household}\n"
         f"Recorded Specs / Notes   : {notes}\n"
@@ -463,6 +496,7 @@ def _exec_build_90day_plan(args):
     card = {
         "card_type": "continuity_plan",
         "domain": domain,
+        "sub_profile": sub_profile,
         "is_on_demand": is_on_demand,
         "service_category": cat,
         "days_elapsed": days_elapsed,
@@ -470,7 +504,7 @@ def _exec_build_90day_plan(args):
         "renewal_status_note": renewal_status_note,
         "due_now_summary": due_now_summary,
         "verdict_badge": verdict,
-        "durability_cycles": kb["durability_cycles"],
+        "durability_cycles": active_cycles,
         "milestones": milestones,
         "ics_content": ics_content,
         "continuity_passport": passport,
@@ -686,9 +720,15 @@ def run_companion_turn(user_query):
     else:
         # Domain-aware fallback heuristic if model answered without tool_call
         q_l = user_query.lower()
-        if any(k in q_l for k in ["haircut", "salon", "waxing", "facial", "pedicure", "grooming"]):
+        is_mens = any(k in q_l for k in ["haircut", "men's", "mens", "beard", "shave"])
+        if is_mens or any(k in q_l for k in ["salon", "waxing", "facial", "pedicure", "grooming"]):
             selected_tool = "build_90day_upkeep_and_continuity_plan"
-            tool_args = {"last_service_category": "Salon & Spa at Home", "days_elapsed": 15}
+            tool_args = {
+                "last_service_category": "Salon & Spa at Home",
+                "days_elapsed": None,
+                "sub_profile": "mens_grooming" if is_mens else "general_salon",
+                "pro_or_job_notes": user_query
+            }
         elif any(k in q_l for k in ["included", "extra", "exempt", "keep ready", "checklist", "1 bathroom"]):
             selected_tool = "explain_scope_and_exemptions"
             tool_args = {"primary_category": "Deep Cleaning & Pest Control", "requested_tasks": user_query}
@@ -699,11 +739,18 @@ def run_companion_turn(user_query):
             selected_tool = "triage_maid_vs_specialist"
             tool_args = {"user_issue": user_query, "service_category": "Electrician, Plumber & Carpenter", "recommended_verdict": "MAID_OR_DIY_SUFFICIENT"}
 
-    # Domain isolation safety: if query clearly signals Salon/Haircut-only, keep Personal Care domain
+    # Domain isolation safety: if query clearly signals Salon/Haircut-only, keep Personal Care domain without inventing days
     q_l = user_query.lower()
+    is_mens = any(k in q_l for k in ["haircut", "men's", "mens", "beard", "shave"])
     if any(k in q_l for k in ["only ever book men's haircuts", "haircuts for myself", "only use for salon", "only book salon"]) and not any(k in q_l for k in ["bathroom", "ac ", "kitchen", "tap", "hinge", "bulb"]):
         selected_tool = "build_90day_upkeep_and_continuity_plan"
-        tool_args = {"last_service_category": "Salon & Spa at Home", "days_elapsed": 15}
+        has_time_cue = bool(re.search(r"\b(\d+\s*(day|week|month)|yesterday|last week|last month)\b", q_l))
+        tool_args = {
+            "last_service_category": "Salon & Spa at Home",
+            "days_elapsed": tool_args.get("days_elapsed") if has_time_cue else None,
+            "sub_profile": "mens_grooming" if is_mens else "general_salon",
+            "pro_or_job_notes": user_query
+        }
 
     # Step 2: Execute deterministic KB + guardrail logic for selected tool
     if selected_tool == "triage_maid_vs_specialist":
@@ -714,23 +761,44 @@ def run_companion_turn(user_query):
         rationale = f"Routed to scope & exemptions clarity for '{structured_card['primary_category']}'."
     else:
         structured_card, nudge_verdict = _exec_build_90day_upkeep_safe(tool_args)
-        rationale = f"Routed to 90-day post-service upkeep & continuity planner ({structured_card['days_elapsed']} days post-service)."
+        elapsed_txt = f"{structured_card['days_elapsed']} days post-service" if structured_card["days_elapsed"] is not None else "date not specified"
+        rationale = f"Routed to 90-day post-service upkeep & continuity planner ({elapsed_txt})."
 
     # Step 3: Synthesize concise, empathetic user-facing response grounded strictly in structured_card
     prompt_card = {k: v for k, v in structured_card.items() if k != "ics_content"}
     domain_ctx = prompt_card.get("domain", "")
-    domain_rule = (
-        "STRICT DOMAIN ISOLATION (Personal Care ONLY): NEVER mention AC, mesh filters, mattress dust, bathroom tiles, hard water, kitchen grease, plumbing, or home appliances."
-        if domain_ctx == "Personal Care"
-        else "STRICT DOMAIN ISOLATION (Home & Appliance Care ONLY): NEVER mention salon, waxing, threading, facials, or personal grooming."
+    sub_prof = prompt_card.get("sub_profile", "standard")
+    if domain_ctx == "Personal Care" and sub_prof == "mens_grooming":
+        domain_rule = (
+            "STRICT DOMAIN & PROFILE ISOLATION (Men's Haircuts & Beard Grooming ONLY): "
+            "Keep advice strictly on haircut shape, neckline/sideburn tidy-ups, beard trim cadence (3-5 weeks), clipper guard notes, and stylist continuity. "
+            "NEVER mention waxing, threading, facials, pedicures, AC, bathroom, kitchen, or home appliances."
+        )
+    elif domain_ctx == "Personal Care":
+        domain_rule = (
+            "STRICT DOMAIN ISOLATION (Personal Care ONLY): NEVER mention AC, mesh filters, mattress dust, bathroom tiles, hard water, kitchen grease, plumbing, or home appliances."
+        )
+    else:
+        domain_rule = (
+            "STRICT DOMAIN ISOLATION (Home & Appliance Care ONLY): NEVER mention salon, waxing, threading, facials, or personal grooming."
+        )
+
+    unknown_date_rule = (
+        "- IMPORTANT: `days_elapsed` is null (the user did NOT state when their last service was). "
+        "NEVER invent or assume a number like '15 days' or '2 weeks ago'! State the typical cycle cleanly "
+        "(e.g., 3-5 weeks for men's haircuts / 30-45 days for general salon), and invite them to share when their last visit was (or use Tab 2) for exact dates."
+        if prompt_card.get("days_elapsed") is None and prompt_card.get("card_type") == "continuity_plan" and not prompt_card.get("is_on_demand")
+        else ""
     )
+
     synth_prompt = f"""You are UC HomeCare Companion. Write a clear, concise, practical response strictly grounded in the Tool Output below.
 
 RULES:
-- Match the intent of the computed Verdict without printing raw uppercase enum strings like WAIT_NOT_DUE_YET, UPKEEP_DUE_SOON, SPECIALIST_RECOMMENDED, or MAID_OR_DIY_SUFFICIENT in your prose.
+- Match the intent of the computed Verdict without printing raw uppercase enum strings like WAIT_NOT_DUE_YET, UPKEEP_DUE_SOON, SPECIALIST_RECOMMENDED, MAID_OR_DIY_SUFFICIENT, or URGENT_SAFETY_CHECK in your prose.
 - Keep it calm and non-pushy ("consider booking when convenient, only if needed" — never "schedule immediately").
 - NEVER suggest booking when the verdict is wait/not due yet or DIY/maid sufficient! State clearly when they do NOT need to book.
 - {domain_rule}
+{unknown_date_rule}
 - NEVER mention discounts, coupons, promo codes, paid memberships, or fee/pricing tweaks.
 - NEVER claim to book services, message technicians, or view their UC account.
 - Keep it concise and mobile-friendly (~120-180 words). Do not duplicate date lists if the structured card already displays them.

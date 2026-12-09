@@ -108,8 +108,10 @@ def render_result(result):
                 st.markdown("#### 📅 Upcoming Watchlist (Next 90 Days, Max 2 Reminders)")
                 for m in milestones:
                     st.markdown(f"- **{m['window']}:** {m['check_item']}")
-            else:
+            elif card.get("is_on_demand"):
                 st.info("ℹ️ **On-demand category** — no routine booking needed until a real issue comes up.")
+            else:
+                st.info("ℹ️ **Share when your last visit was** (or use **Tab 2** above) to generate exact calendar dates.")
 
             col_dl, col_pass = st.columns([1, 2])
             with col_dl:

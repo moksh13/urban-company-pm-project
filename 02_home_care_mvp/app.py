@@ -39,6 +39,8 @@ BADGE_STYLES = {
     "UPKEEP_DUE_SOON": ("🟠 Upkeep Window Open", "warning"),
     "MAID_OR_DIY_SUFFICIENT": ("🔵 Maid or DIY Sufficient — No Booking Needed", "info"),
     "WAIT_NOT_DUE_YET": ("🟡 Wait — Not Due Yet (Restraint Enforced)", "warning"),
+    "GUARDRAIL_REFUSAL": ("🛡️ Guardrail Enforced — Action Declined", "info"),
+    "OUT_OF_SCOPE": ("⛔ Out of Scope", "warning"),
 }
 
 

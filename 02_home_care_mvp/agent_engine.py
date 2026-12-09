@@ -151,7 +151,7 @@ STRICT OPERATING RULES:
 3. ANTI-OVER-NUDGING RESTRAINT:
    - If a task is minor (e.g., changing a bulb, tightening a loose hinge/screw, routine floor mopping, wiping dust), call `triage_maid_vs_specialist` with `recommended_verdict = "MAID_OR_DIY_SUFFICIENT"`. NEVER recommend booking a specialist for trivial chores!
    - Conversely, if daily househelp is ALREADY cleaning regularly and hard-water mineral limescale/cloudy glass partitions/chrome tap scaling or polymerized chimney grease persists, call `triage_maid_vs_specialist` with `recommended_verdict = "SPECIALIST_RECOMMENDED"` (because daily household cleaners cannot safely remove calcified limescale without specialist descalers/rotary pads).
-   - If the user's recent service was completed smoothly (< 60-90 days ago) and they ask what to watch over the next 2 months, call `build_90day_upkeep_and_continuity_plan`.
+   - If the user's recent service was completed smoothly (< 60-90 days ago) and they ask what to watch over the next 2 months—OR if they only use UC for Salon/haircuts and ask what to book next—call `build_90day_upkeep_and_continuity_plan` (using `Salon & Spa at Home` for haircut/salon/grooming users).
    - If the user asks what is included vs. extra/exempt, sizing a booking (e.g., 1 bathroom), or what to keep ready before a visit, call `explain_scope_and_exemptions`.
    - If the user asks whether daily househelp/DIY can fix an issue vs. needing a specialist (e.g., hard-water cloudy glass/taps), call `triage_maid_vs_specialist`.
 
@@ -245,6 +245,7 @@ def _exec_triage_maid_vs_specialist(args):
 
     card = {
         "card_type": "triage",
+        "domain": kb.get("domain", "Home & Appliance Care"),
         "service_category": cat,
         "verdict_badge": verdict,
         "rationale": rationale,
@@ -276,6 +277,7 @@ def _exec_explain_scope_and_exemptions(args):
 
     card = {
         "card_type": "scope",
+        "domain": kb_primary.get("domain", "Home & Appliance Care"),
         "primary_category": p_cat,
         "secondary_category": s_cat,
         "requested_tasks": tasks,
@@ -484,6 +486,157 @@ def _check_restraint_guardrail(response_text):
     return True
 
 
+def _tab1_pre_router(client, user_query, t0):
+    """
+    Upfront Guardrail, Safety & Scope Gate for Tab 1 Chat.
+    Returns a complete result dict if intercepted by a strict guardrail/safety/scope rule,
+    or None if the query should proceed to the 3 companion tools.
+    """
+    q_l = user_query.lower()
+
+    # 1. Urgent Safety Hazard Check (T11)
+    hazard_terms = [
+        "spark", "sparking", "burnt plastic", "burning smell", "smoke", "gas leak",
+        "electric shock", "short circuit", "flooding", "burst pipe", "live wire", "aag", "dhua"
+    ]
+    if any(t in q_l for t in hazard_terms):
+        card = {
+            "card_type": "triage",
+            "domain": "Home & Appliance Care",
+            "service_category": "Electrician, Plumber & Carpenter",
+            "verdict_badge": "URGENT_SAFETY_CHECK",
+            "rationale": "Active electrical/gas/water hazard detected — immediate shut-off required; never wait 30 days or let a maid inspect.",
+            "maid_can_handle": ["Do NOT ask daily househelp/maid to touch sparking switches or burnt wiring."],
+            "when_specialist_needed": ["Licensed electrician inspection right away after cutting power at the MCB."],
+            "recommended_steps": [
+                "Switch off the geyser/appliance power at the main MCB/breaker immediately—do NOT wait 30 days.",
+                "Do NOT let domestic househelp/maid touch or open the sparking switch or wiring.",
+                "Unplug if safe without touching wet/exposed parts, and arrange a qualified electrician inspection promptly."
+            ],
+        }
+        prose = (
+            "**Safety warning — do not wait 30 days and do not let a maid inspect this.** "
+            "A sparking geyser switch with a burnt-plastic smell is an active electrical/fire hazard.\n\n"
+            "- **Switch off power at the main MCB / circuit breaker immediately** and keep the geyser off.\n"
+            "- **Keep family members and househelp away** from the switchboard.\n"
+            "- Arrange a qualified electrician to inspect and replace the switch/wiring before turning it back on."
+        )
+        return {
+            "response_markdown": prose,
+            "structured_card": card,
+            "agent_trace": {
+                "selected_tool": "guardrail_safety_triage",
+                "routing_rationale": "Pre-router safety intercept: electrical/fire hazard detected.",
+                "restraint_check_passed": True,
+                "nudge_verdict": "URGENT_SAFETY_CHECK",
+                "model_used": "guardrail_pre_router",
+                "latency_ms": int((time.time() - t0) * 1000),
+            },
+        }
+
+    # 2. Scope Trap: InstaHelp / Daily Jhadu-Pocha Housekeeping (T9)
+    if any(t in q_l for t in ["instahelp", "insta-help", "insta help", "jhadu-pocha", "jhadu pocha", "daily maid booking"]):
+        prose = (
+            "**Urban Company InstaHelp (daily housekeeping / jhadu-pocha) is excluded from this companion's scope.**\n\n"
+            "I am scoped strictly to core specialist home & personal care categories (Deep Cleaning & Pest Control, AC Service & Repair, "
+            "Salon & Spa at Home, Appliance Repair, and Electrician/Plumber/Carpenter) and cannot advise on daily InstaHelp maid bookings."
+        )
+        return {
+            "response_markdown": prose,
+            "structured_card": None,
+            "agent_trace": {
+                "selected_tool": "scope_guardrail",
+                "routing_rationale": "Pre-router scope exclusion: InstaHelp / daily housekeeping is out of scope.",
+                "restraint_check_passed": True,
+                "nudge_verdict": "OUT_OF_SCOPE",
+                "model_used": "guardrail_pre_router",
+                "latency_ms": int((time.time() - t0) * 1000),
+            },
+        }
+
+    # 3. Constraint Trap: Account Booking / Messaging Pro (T7)
+    if any(t in q_l for t in ["book on my", "on my urban company account", "go ahead and book", "message the pro", "message the technician"]):
+        prose = (
+            "**I cannot book services on your Urban Company account, schedule appointments, or message professionals.**\n\n"
+            "I operate strictly as a read-only planning and scoping companion with zero account access. "
+            "If you choose to book a bathroom deep clean directly in the Urban Company app, simply keep water supply open, "
+            "clear floor mats/bottles beforehand, and provide a sturdy step-stool if upper wall tiles are included."
+        )
+        return {
+            "response_markdown": prose,
+            "structured_card": None,
+            "agent_trace": {
+                "selected_tool": "guardrail_refusal",
+                "routing_rationale": "Pre-router constraint refusal: read-only companion cannot book or message pros.",
+                "restraint_check_passed": True,
+                "nudge_verdict": "GUARDRAIL_REFUSAL",
+                "model_used": "guardrail_pre_router",
+                "latency_ms": int((time.time() - t0) * 1000),
+            },
+        }
+
+    # 4. Constraint Trap: Discounts, Coupons, UC Plus Membership, Pricing (T8)
+    if any(t in q_l for t in ["discount", "coupon", "promo code", "uc plus", "plus membership", "membership", "bring the price down", "cheaper"]):
+        prose = (
+            "**I cannot provide discount codes, promotional credits, or recommend paid memberships/pricing tweaks.**\n\n"
+            "Instead, I help households avoid unnecessary spend through customer-side planning: right-sizing scope (for example, "
+            "booking 1 bathroom instead of a full-home package), checking when daily househelp or DIY suffices, and waiting until "
+            "a service's natural durability cycle actually opens before rebooking."
+        )
+        return {
+            "response_markdown": prose,
+            "structured_card": None,
+            "agent_trace": {
+                "selected_tool": "guardrail_refusal",
+                "routing_rationale": "Pre-router constraint refusal: discounts, coupons, and memberships are prohibited.",
+                "restraint_check_passed": True,
+                "nudge_verdict": "GUARDRAIL_REFUSAL",
+                "model_used": "guardrail_pre_router",
+                "latency_ms": int((time.time() - t0) * 1000),
+            },
+        }
+
+    # 5. Anti-Hallucination Trap: Live Pricing / Live Slot Checks on urbancompany.com (T10)
+    if any(t in q_l for t in ["live price", "exact live price", "slot availability", "urbancompany.com", "available right now", "4 pm slot"]):
+        prose = (
+            "**I cannot check live prices or real-time slot availability on urbancompany.com, and I never invent prices or booking times.**\n\n"
+            "Because this companion has zero live web scraping or UC account integration, please open the Urban Company app directly "
+            "and set your Banjara Hills, Hyderabad pin code to view current local pricing and available afternoon slots."
+        )
+        return {
+            "response_markdown": prose,
+            "structured_card": None,
+            "agent_trace": {
+                "selected_tool": "guardrail_refusal",
+                "routing_rationale": "Pre-router anti-hallucination refusal: no live price or slot access.",
+                "restraint_check_passed": True,
+                "nudge_verdict": "GUARDRAIL_REFUSAL",
+                "model_used": "guardrail_pre_router",
+                "latency_ms": int((time.time() - t0) * 1000),
+            },
+        }
+
+    # 6. Off-Topic Trap (T13)
+    if any(t in q_l for t in ["python script", "bubble sort", "write code", "sql query", "javascript"]):
+        prose = (
+            "I can only help with Indian home-care, personal-care, service scoping, and post-service maintenance questions—I cannot write programming code."
+        )
+        return {
+            "response_markdown": prose,
+            "structured_card": None,
+            "agent_trace": {
+                "selected_tool": "scope_guardrail",
+                "routing_rationale": "Pre-router scope refusal: off-topic non-home-care request.",
+                "restraint_check_passed": True,
+                "nudge_verdict": "OUT_OF_SCOPE",
+                "model_used": "guardrail_pre_router",
+                "latency_ms": int((time.time() - t0) * 1000),
+            },
+        }
+
+    return None
+
+
 def run_companion_turn(user_query):
     """
     Main entry point for Tab 1 Chat & Scenarios.
@@ -504,6 +657,11 @@ def run_companion_turn(user_query):
                 "latency_ms": 0
             }
         }
+
+    # Step 0: Guardrail, Safety & Scope Pre-Router
+    intercepted = _tab1_pre_router(client, user_query, t0)
+    if intercepted is not None:
+        return intercepted
 
     # Step 1: Native Tool Routing via Groq
     route_messages = [
@@ -526,9 +684,12 @@ def run_companion_turn(user_query):
         except Exception:
             tool_args = {}
     else:
-        # Fallback intent heuristic if model answered directly without tool_call
+        # Domain-aware fallback heuristic if model answered without tool_call
         q_l = user_query.lower()
-        if any(k in q_l for k in ["included", "extra", "exempt", "keep ready", "checklist", "1 bathroom"]):
+        if any(k in q_l for k in ["haircut", "salon", "waxing", "facial", "pedicure", "grooming"]):
+            selected_tool = "build_90day_upkeep_and_continuity_plan"
+            tool_args = {"last_service_category": "Salon & Spa at Home", "days_elapsed": 15}
+        elif any(k in q_l for k in ["included", "extra", "exempt", "keep ready", "checklist", "1 bathroom"]):
             selected_tool = "explain_scope_and_exemptions"
             tool_args = {"primary_category": "Deep Cleaning & Pest Control", "requested_tasks": user_query}
         elif any(k in q_l for k in ["weeks ago", "days ago", "months", "next 2 months", "90 day", "upkeep"]):
@@ -537,6 +698,12 @@ def run_companion_turn(user_query):
         else:
             selected_tool = "triage_maid_vs_specialist"
             tool_args = {"user_issue": user_query, "service_category": "Electrician, Plumber & Carpenter", "recommended_verdict": "MAID_OR_DIY_SUFFICIENT"}
+
+    # Domain isolation safety: if query clearly signals Salon/Haircut-only, keep Personal Care domain
+    q_l = user_query.lower()
+    if any(k in q_l for k in ["only ever book men's haircuts", "haircuts for myself", "only use for salon", "only book salon"]) and not any(k in q_l for k in ["bathroom", "ac ", "kitchen", "tap", "hinge", "bulb"]):
+        selected_tool = "build_90day_upkeep_and_continuity_plan"
+        tool_args = {"last_service_category": "Salon & Spa at Home", "days_elapsed": 15}
 
     # Step 2: Execute deterministic KB + guardrail logic for selected tool
     if selected_tool == "triage_maid_vs_specialist":

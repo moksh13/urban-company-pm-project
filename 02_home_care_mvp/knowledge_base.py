@@ -220,6 +220,13 @@ CATEGORIES = {
                 "why_it_fades": "Hard-water scale blankets the heating element, slowing heating and tripping thermal cut-offs."
             },
         ],
+        "dry_electronics_cycles": [
+            {
+                "item": "Dry Electronics (TV, Microwave, Oven, Chimney Motor, Induction, Mixer, Inverter)",
+                "cycle_days": "On-demand only (Repair/part warranty typically 90-180 days)",
+                "why_it_fades": "No water-line or descaling cycle applies; keep invoice/part warranty saved and ensure clean vents and surge protection."
+            },
+        ],
         "maid_vs_specialist": {
             "maid_or_diy_sufficient": [
                 "Running an empty 60°C 'Tub Clean' wash cycle with washing machine descaling powder every 60 days.",
@@ -371,3 +378,28 @@ def build_ics_calendar(events):
 
     lines.append("END:VCALENDAR")
     return "\r\n".join(lines)
+
+
+DRY_ELECTRONICS_KEYWORDS = [
+    "tv", "television", "sony", "oled", "led tv", "qled", "screen repair", "microwave",
+    "oven", "otg", "chimney", "induction", "mixer", "grinder", "toaster", "inverter",
+    "ups", "stabilizer", "speaker", "monitor"
+]
+
+WET_APPLIANCE_KEYWORDS = [
+    " ro ", "ro water", "purifier", "water filter", "washing machine", "washer", "geyser",
+    "water heater", "dishwasher", "water dispenser", "spun filter", "sediment", "aquaguard",
+    "kent"
+]
+
+
+def detect_appliance_subdomain(text):
+    """Distinguishes dry electronics from wet/water-line appliances for Appliance Repair."""
+    t = f" {str(text or '').lower()} "
+    has_dry = any(k in t for k in DRY_ELECTRONICS_KEYWORDS)
+    has_wet = any(k in t for k in WET_APPLIANCE_KEYWORDS)
+    if has_dry and not has_wet:
+        return "dry_electronics"
+    if has_wet:
+        return "wet_appliances"
+    return "standard"

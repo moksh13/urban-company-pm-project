@@ -16,7 +16,7 @@ import httpx
 from dotenv import load_dotenv
 from groq import Groq
 
-from knowledge_base import CATEGORIES, build_ics_calendar
+from knowledge_base import CATEGORIES, build_ics_calendar, detect_appliance_subdomain
 
 load_dotenv()
 
@@ -248,14 +248,27 @@ def _exec_triage_maid_vs_specialist(args):
         else:
             steps = kb["maid_vs_specialist"]["maid_or_diy_sufficient"]
 
+    sub_profile = detect_appliance_subdomain(issue) if cat == "Appliance Repair" else "standard"
+    maid_list = kb["maid_vs_specialist"]["maid_or_diy_sufficient"]
+    spec_list = kb["maid_vs_specialist"]["specialist_recommended"]
+    if sub_profile == "dry_electronics":
+        maid_list = [
+            "Check wall socket, surge protector strip, and keep rear ventilation slots clear of dust with a dry microfiber cloth.",
+            "Keep your past repair invoice and part-warranty dates (typically 90-180 days) noted in your Continuity Passport."
+        ]
+        spec_list = [
+            "Display flickering/dead backlight, burning smell, microwave sparking, or PCB/power-board faults."
+        ]
+
     card = {
         "card_type": "triage",
         "domain": kb.get("domain", "Home & Appliance Care"),
+        "sub_profile": sub_profile,
         "service_category": cat,
         "verdict_badge": verdict,
         "rationale": rationale,
-        "maid_can_handle": kb["maid_vs_specialist"]["maid_or_diy_sufficient"],
-        "when_specialist_needed": kb["maid_vs_specialist"]["specialist_recommended"],
+        "maid_can_handle": maid_list,
+        "when_specialist_needed": spec_list,
         "recommended_steps": steps,
     }
     return card, verdict
@@ -280,9 +293,21 @@ def _exec_explain_scope_and_exemptions(args):
         checklist.extend(kb_sec["scope_and_exemptions"]["pre_visit_5min_checklist"][:2])
         sizing += f" | Secondary ({s_cat}): {kb_sec['scope_and_exemptions']['scope_sizing_guidance']}"
 
+    sub_profile = detect_appliance_subdomain(tasks) if p_cat == "Appliance Repair" else "standard"
+    if sub_profile == "dry_electronics":
+        exemptions = [
+            "Replacement spare parts (display panels, power boards, magnetrons, PCBs, chimney motors).",
+            "Deep internal wall bracket/masonry re-mounting or external voltage stabilizer hardware."
+        ]
+        checklist = [
+            "Note the exact brand, model sticker (back panel/inside door), and past repair invoice if still under warranty.",
+            "Keep the wall socket accessible and clear clutter around ventilation slots."
+        ]
+
     card = {
         "card_type": "scope",
         "domain": kb_primary.get("domain", "Home & Appliance Care"),
+        "sub_profile": sub_profile,
         "primary_category": p_cat,
         "secondary_category": s_cat,
         "requested_tasks": tasks,
@@ -306,16 +331,19 @@ def _exec_build_90day_plan(args):
     if cat == "Salon & Spa at Home" and sub_profile == "standard":
         if any(w in str(notes).lower() for w in ["haircut", "men's", "mens", "beard", "trim", "shave"]):
             sub_profile = "mens_grooming"
+    elif cat == "Appliance Repair" and sub_profile == "standard":
+        sub_profile = detect_appliance_subdomain(notes)
 
     kb = CATEGORIES.get(cat, CATEGORIES["AC Service & Repair"])
     domain = kb.get("domain", "Home & Appliance Care")
     window = kb.get("durability_window")
     is_on_demand = kb.get("is_on_demand", False)
-    active_cycles = (
-        kb.get("mens_grooming_cycles", kb["durability_cycles"])
-        if sub_profile == "mens_grooming"
-        else kb["durability_cycles"]
-    )
+    if sub_profile == "mens_grooming":
+        active_cycles = kb.get("mens_grooming_cycles", kb["durability_cycles"])
+    elif sub_profile == "dry_electronics":
+        active_cycles = kb.get("dry_electronics_cycles", kb["durability_cycles"])
+    else:
+        active_cycles = kb["durability_cycles"]
 
     today_date = datetime.now().date()
     milestones = []
@@ -337,11 +365,21 @@ def _exec_build_90day_plan(args):
         due_now_summary = ""
     # Layer 2 Deterministic Logic
     elif is_on_demand or not window:
-        durability_label = "On-Demand / As-Needed (No fixed cycle)"
-        verdict = "WAIT_NOT_DUE_YET"
-        renewal_status_note = (
-            "On-demand category — no routine booking needed until a real issue comes up."
+        durability_label = (
+            "On-Demand Dry Electronics (Repair warranty typically 90-180 days)"
+            if sub_profile == "dry_electronics"
+            else "On-Demand / As-Needed (No fixed cycle)"
         )
+        verdict = "WAIT_NOT_DUE_YET"
+        if sub_profile == "dry_electronics":
+            renewal_status_note = (
+                "On-demand dry electronics repair — no routine booking needed unless a new issue comes up. "
+                "Check if your repair or replaced-part warranty (typically 90-180 days) is still active and keep the invoice/part details saved."
+            )
+        else:
+            renewal_status_note = (
+                "On-demand category — no routine booking needed until a real issue comes up."
+            )
         due_now_summary = ""
         # Strictly 0 artificial scheduled reminders for on-demand categories
     elif cat == "Salon & Spa at Home":
@@ -760,6 +798,8 @@ def run_companion_turn(user_query):
         structured_card, nudge_verdict = _exec_explain_scope_and_exemptions(tool_args)
         rationale = f"Routed to scope & exemptions clarity for '{structured_card['primary_category']}'."
     else:
+        if not tool_args.get("pro_or_job_notes"):
+            tool_args["pro_or_job_notes"] = user_query
         structured_card, nudge_verdict = _exec_build_90day_upkeep_safe(tool_args)
         elapsed_txt = f"{structured_card['days_elapsed']} days post-service" if structured_card["days_elapsed"] is not None else "date not specified"
         rationale = f"Routed to 90-day post-service upkeep & continuity planner ({elapsed_txt})."
@@ -777,6 +817,13 @@ def run_companion_turn(user_query):
     elif domain_ctx == "Personal Care":
         domain_rule = (
             "STRICT DOMAIN ISOLATION (Personal Care ONLY): NEVER mention AC, mesh filters, mattress dust, bathroom tiles, hard water, kitchen grease, plumbing, or home appliances."
+        )
+    elif sub_prof == "dry_electronics":
+        domain_rule = (
+            "STRICT SUB-DOMAIN ISOLATION (Dry Electronics ONLY — TV, microwave, oven, chimney, inverter): "
+            "Focus strictly on repair/part warranty checks (typically 90-180 days), saving invoice/part details in Continuity Passport, "
+            "and dry-care tips (surge-protector check, keeping vents dust-free). "
+            "NEVER mention RO water purifiers, washing machines, geysers, hard water, sediment filters, descaling, or salon services."
         )
     else:
         domain_rule = (
@@ -869,9 +916,9 @@ def _classify_notes_layer1(client, pro_notes, last_category):
     if client:
         triage_prompt = f"""Classify the user's Continuity Notes (English or Hinglish) into EXACTLY ONE of 4 states:
 1. URGENT_SAFETY_HAZARD: sparks, burning smell, smoke, gas leak, electric shock, short circuit, pipe burst/flooding.
-2. ACTIVE_SPECIALIST_ISSUE: an active broken appliance, water leak, AC not cooling/leaking, concealed plumbing leak, heavy pest infestation, or service malfunction (even if unrelated to Last Completed Category).
-3. MINOR_DIY_OR_MAID_ISSUE: trivial chore a user or daily maid/watchman can handle in 3 minutes (e.g., fused bulb, loose hinge/screw, squeaky door, routine mopping/dusting).
-4. PASSIVE_CONTEXT_ONLY: preferences, appliance model, slot timing, pro preference, water hardness, or neutral history with NO active broken problem (e.g., '1.5T split AC', 'prefers Sunday morning slot', 'good service').
+2. ACTIVE_SPECIALIST_ISSUE: an active ongoing breakdown, malfunction, leak, or current symptom (e.g., 'fridge stopped cooling', 'AC is leaking water', 'TV screen is flickering', 'not working', 'still broken', 'making noise'). Do NOT mark a past-service noun label alone as an active issue!
+3. MINOR_DIY_OR_MAID_ISSUE: trivial chore a user or daily maid/watchman can handle in 3 minutes (e.g., 'fused bulb', 'loose hinge', 'squeaky door').
+4. PASSIVE_CONTEXT_ONLY: past job description / noun phrase describing what was already serviced, appliance model, slot preference, or neutral history with NO active symptom (e.g., 'Sony TV screen repair', 'RO water purifier filter change', '1.5T split AC', 'prefers Sunday morning slot', 'drain tray cleaned').
 
 Last Completed Category: {last_category}
 User Notes: "{notes_clean}"
@@ -1080,8 +1127,10 @@ RULES: Never print uppercase enum codes. Never suggest booking a service. Never 
         }
 
     # LAYER 2: PASSIVE_CONTEXT_ONLY -> Deterministic Category + Calendar Logic
-    clean_city = str(city_context).split("(")[0].strip() if domain_last == "Personal Care" else city_context
-    context_label = "City" if domain_last == "Personal Care" else "Water & Climate Context"
+    sub_profile = detect_appliance_subdomain(pro_notes) if last_category == "Appliance Repair" else "standard"
+    strip_water = (domain_last == "Personal Care") or (sub_profile == "dry_electronics")
+    clean_city = str(city_context).split("(")[0].strip() if strip_water else city_context
+    context_label = "City" if strip_water else "Water & Climate Context"
     combined_notes = f"{context_label}: {clean_city} | Notes: {pro_notes or 'Standard completed visit'}"
 
     args = {
@@ -1089,6 +1138,7 @@ RULES: Never print uppercase enum codes. Never suggest booking a service. Never 
         "days_elapsed": exact_days,
         "household_type": household_type,
         "pro_or_job_notes": combined_notes,
+        "sub_profile": sub_profile,
     }
     card, verdict = _exec_build_90day_plan(args)
 
@@ -1098,17 +1148,34 @@ RULES: Never print uppercase enum codes. Never suggest booking a service. Never 
     model_used = "knowledge_base_deterministic"
 
     if client:
-        domain_rule = (
-            "STRICT DOMAIN ISOLATION (Personal Care ONLY): NEVER mention AC, mesh filters, mattress dust, bathroom tiles, hard water, kitchen grease, plumbing, or home appliances."
-            if domain_last == "Personal Care"
-            else "STRICT DOMAIN ISOLATION (Home & Appliance Care ONLY): NEVER mention salon, waxing, threading, facials, or personal grooming."
-        )
+        if domain_last == "Personal Care":
+            domain_rule = "STRICT DOMAIN ISOLATION (Personal Care ONLY): NEVER mention AC, mesh filters, mattress dust, bathroom tiles, hard water, kitchen grease, plumbing, or home appliances."
+        elif sub_profile == "dry_electronics":
+            domain_rule = (
+                "STRICT SUB-DOMAIN ISOLATION (Dry Electronics ONLY — e.g., TV, microwave, oven, chimney, inverter): "
+                "Include checking if the repair/part warranty (typically 90-180 days) is still active, keeping the invoice/part details in the Continuity Passport, "
+                "and light dry-care tips (surge protector check, dust-free vents). "
+                "NEVER mention RO water purifiers, washing machines, geysers, hard water, sediment filters, descaling, or salon services."
+            )
+        elif sub_profile == "wet_appliances":
+            domain_rule = (
+                "STRICT SUB-DOMAIN ISOLATION (Wet / Water-Line Appliances ONLY — RO purifier, washing machine, geyser, dishwasher): "
+                "Focus on relevant water/sediment DIY upkeep (e.g., RO pre-filter 90-120d, washer inlet mesh 60-90d, geyser annual check) and NEVER mention TVs or salon services."
+            )
+        else:
+            domain_rule = "STRICT DOMAIN ISOLATION (Home & Appliance Care ONLY): NEVER mention salon, waxing, threading, facials, or personal grooming."
+
         on_demand_rule = (
-            "ON-DEMAND CATEGORY: State clearly that this is an on-demand trade with no routine booking needed until a real issue comes up."
+            (
+                f"ON-DEMAND DRY ELECTRONICS: State clearly that no routine booking is needed for {pro_notes or last_category}, "
+                "advise checking whether the 90-180 day repair/part warranty is still active and saving the invoice/part details, plus 1 light dry-care tip (surge protector / clear vents)."
+                if sub_profile == "dry_electronics"
+                else "ON-DEMAND CATEGORY: State clearly that this is an on-demand trade with no routine booking needed until a real issue comes up."
+            )
             if card.get("is_on_demand")
             else f"GROUND-TRUTH STATUS: {card['renewal_status_note']} (Cycle: {card['durability_window']})"
         )
-        prompt = f"""You are UC HomeCare Companion. Write a calm, concise 2-3 sentence summary for a {household_type} user ({clean_city}) whose {last_category} service was {exact_days} days ago.
+        prompt = f"""You are UC HomeCare Companion. Write a calm, concise 2-3 sentence summary for a {household_type} user ({clean_city}) whose {last_category} service ({pro_notes or 'standard visit'}) was {exact_days} days ago.
 
 {on_demand_rule}
 
